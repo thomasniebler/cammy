@@ -160,6 +160,10 @@ ShellAction
 
 - ActionExecutor uses threading.Lock for debounce tracking
 
+## Pinch drag
+
+MouseControlAction.set_button sends separate left-button transitions. ActionExecutor tracks the pinching hand and release_drag releases its button on gesture loss, disable, or shutdown.
+
 ## Notes for Future Agents
 
 - POINTING and OK_SIGN gestures are reserved for mouse control; custom mappings for

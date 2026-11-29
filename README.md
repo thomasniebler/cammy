@@ -27,7 +27,9 @@ Gestures trigger fully customisable commands — keypress, shell scripts, or web
 | 👎 Thumbs Down | Volume Down |
 | ✌️ Peace | Next Track |
 
-All mappings are configurable in the UI.
+With mouse control enabled, point to move the cursor. Pinch (OK sign) to hold the left button, move your hand to drag, and open your fingers to release. To move a window, grab its draggable title bar. On Hyprland, button events require ydotoold.
+
+The media gesture mappings are configurable in the UI.
 
 ---
 

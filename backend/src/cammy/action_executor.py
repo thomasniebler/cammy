@@ -479,14 +479,14 @@ class HyprlandPointer:
     def move_to(self, x: int, y: int) -> bool:
         return self._dispatch(f"dispatch movecursor {self.origin[0] + x} {self.origin[1] + y}")
 
-    def click(self) -> bool:
+    def click(self, button_code: str = "0xC0") -> bool:
         if not self._ydotool:
             return False
         import subprocess
 
         # 0xC0 = left button down + up
         r = subprocess.run(
-            [self._ydotool, "click", "0xC0"], env=self._env, capture_output=True, timeout=2
+            [self._ydotool, "click", button_code], env=self._env, capture_output=True, timeout=2
         )
         return r.returncode == 0
 
@@ -597,6 +597,21 @@ class MouseControlAction:
             logger.error(f"Mouse click failed: {e}")
             return ActionResult.FAILURE
 
+    def set_button(self, pressed: bool) -> ActionResult:
+        """Send one left-button transition for a tracked pinch."""
+        try:
+            if self._hypr:
+                code = "0x40" if pressed else "0x80"
+                return ActionResult.SUCCESS if self._hypr.click(code) else ActionResult.FAILURE
+            if self._pyautogui:
+                transition = self._pyautogui.mouseDown if pressed else self._pyautogui.mouseUp
+                transition(button="left")
+                return ActionResult.SUCCESS
+            return ActionResult.SKIP
+        except Exception as exc:
+            logger.error(f"Mouse button transition failed: {exc}")
+            return ActionResult.FAILURE
+
     def reset_smoothing(self) -> None:
         """Reset EMA state so the next move starts without lag."""
         self._smooth_x = None
@@ -636,9 +651,15 @@ class ActionExecutor:
 
         self._enabled = True
         self._mouse_enabled = mouse_control_enabled
+        self._drag_hand = None
 
         # Callback called after each successful action
         self._on_action_executed: Optional[Callable[[Dict[str, Any]], None]] = None
+
+    def release_drag(self) -> None:
+        if self._drag_hand is not None:
+            if self._mouse_control.set_button(False) == ActionResult.SUCCESS:
+                self._drag_hand = None
 
     def set_on_action_executed(self, callback: Optional[Callable[[Dict[str, Any]], None]]) -> None:
         """Set a callback invoked after each executed action.
@@ -655,7 +676,7 @@ class ActionExecutor:
         """Execute actions based on detected hands.
 
         POINTING gesture moves the mouse cursor (continuous, no cooldown).
-        OK_SIGN gesture performs a mouse click (with click_cooldown_ms cooldown).
+        A tracked OK_SIGN holds the left button until the pinch ends.
         All other gestures are dispatched through the normal gesture→action mapping.
 
         Args:
@@ -664,6 +685,11 @@ class ActionExecutor:
         Returns:
             List of executed actions
         """
+        pinch = next((h for h in hands if h.gesture == GestureType.OK_SIGN
+                      and h.landmarks and len(h.landmarks) > 8
+                      and self._drag_hand in (None, h.hand_type)), None)
+        if pinch is None or not self._enabled or not self._mouse_enabled:
+            self.release_drag()
         if not self._enabled or not hands:
             # Reset mouse smoothing when no hands are visible
             if self._mouse_enabled:
@@ -673,7 +699,7 @@ class ActionExecutor:
         executed = []
 
         # Reset smoothing when no hand is pointing this frame
-        if self._mouse_enabled and not any(h.gesture == GestureType.POINTING for h in hands):
+        if self._mouse_enabled and pinch is None and not any(h.gesture == GestureType.POINTING for h in hands):
             self._mouse_control.reset_smoothing()
 
         for hand in hands:
@@ -683,31 +709,42 @@ class ActionExecutor:
 
             # ── Mouse pointer control ──────────────────────────────────────
             if self._mouse_enabled and gesture == GestureType.POINTING:
-                if hand.landmarks and len(hand.landmarks) > 8:
+                if pinch is None and self._drag_hand is None and hand.landmarks and len(hand.landmarks) > 8:
                     self._mouse_control.move(hand.landmarks[8][0], hand.landmarks[8][1])
                 # POINTING is reserved for cursor movement; skip regular actions
                 continue
 
             if self._mouse_enabled and gesture == GestureType.OK_SIGN:
-                # OK_SIGN (pinch) = left click with debounce
-                if self._check_cooldown("mouse_click", self.MOUSE_CLICK_COOLDOWN_MS):
+                # Tracked pinches can drag. Gesture-only events use discrete clicks.
+                if hand.landmarks and len(hand.landmarks) > 8:
+                    if hand is not pinch:
+                        continue
+                    self._mouse_control.move(*hand.landmarks[8][:2])
+                    if self._drag_hand is not None:
+                        continue
+                    result = self._mouse_control.set_button(True)
+                    if result == ActionResult.SUCCESS:
+                        self._drag_hand = hand.hand_type
+                elif self._check_cooldown("mouse_click", self.MOUSE_CLICK_COOLDOWN_MS):
                     result = self._mouse_control.click()
+                else:
+                    continue
+                if result == ActionResult.SUCCESS:
                     self._update_cooldown("mouse_click")
-                    if result != ActionResult.FAILURE:
-                        action = Action(
-                            action_type=ActionType.MOUSE_CLICK,
-                            action_name="mouse_click",
-                            payload={},
-                            timestamp=time.time(),
-                        )
-                        executed.append(action)
-                        self._notify_executed(
-                            action_name="mouse_click",
-                            label="Mouse click",
-                            gesture=gesture,
-                            timestamp=action.timestamp,
-                            cooldown_ms=self.MOUSE_CLICK_COOLDOWN_MS,
-                        )
+                    action = Action(
+                        action_type=ActionType.MOUSE_CLICK,
+                        action_name="mouse_click",
+                        payload={},
+                        timestamp=time.time(),
+                    )
+                    executed.append(action)
+                    self._notify_executed(
+                        action_name="mouse_click",
+                        label="Mouse click",
+                        gesture=gesture,
+                        timestamp=action.timestamp,
+                        cooldown_ms=self.MOUSE_CLICK_COOLDOWN_MS,
+                    )
                 # OK_SIGN is reserved for click; skip regular actions
                 continue
 
@@ -806,6 +843,7 @@ class ActionExecutor:
     def disable(self) -> None:
         """Disable action execution."""
         self._enabled = False
+        self.release_drag()
 
     def enable_mouse_control(self) -> None:
         """Enable finger-pointer mouse control."""
@@ -815,6 +853,7 @@ class ActionExecutor:
     def disable_mouse_control(self) -> None:
         """Disable finger-pointer mouse control."""
         self._mouse_enabled = False
+        self.release_drag()
         self._mouse_control.reset_smoothing()
         logger.info("Mouse control disabled")
 

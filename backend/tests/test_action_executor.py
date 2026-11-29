@@ -345,6 +345,22 @@ class TestActionExecutorMouseControl(unittest.TestCase):
         # No Action objects returned (mouse move doesn't produce Action instances)
         self.assertEqual(len(actions), 0)
 
+    def test_tracked_pinch_moves_while_held_and_releases_once(self):
+        from unittest.mock import Mock, call
+
+        executor = ActionExecutor()
+        mouse = Mock(spec=MouseControlAction)
+        mouse.set_button.return_value = ActionResult.SUCCESS
+        executor._mouse_control = mouse
+        hand = DetectedHand(gesture=GestureType.OK_SIGN, landmarks=[[0.2, 0.3, 0]] * 21)
+        executor.execute([hand])
+        hand.landmarks[8] = [0.4, 0.5, 0]
+        executor.execute([hand])
+        executor.execute([])
+        executor.execute([])
+        self.assertEqual(mouse.set_button.call_args_list, [call(True), call(False)])
+        self.assertEqual(mouse.move.call_args_list, [call(0.2, 0.3), call(0.4, 0.5)])
+
     def test_ok_sign_triggers_click(self):
         """OK_SIGN gesture should trigger a mouse click action."""
         executor = ActionExecutor()

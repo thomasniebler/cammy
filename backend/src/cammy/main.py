@@ -163,27 +163,43 @@ class CammyApp:
         """Process frames for hand gesture detection."""
         logger.info("Hand processing thread started")
 
-        while self._running:
-            if not self._camera or not self._camera.is_running():
-                time.sleep(0.1)
-                continue
+        if self._action_executor is None:
+            raise RuntimeError('Hand processing requires an action executor')
+        previous = None
+        last_update = time.monotonic()
+        try:
+            while self._running:
+                if not self._camera or not self._camera.is_running():
+                    self._action_executor.release_drag()
+                    time.sleep(0.1)
+                    continue
 
-            frame = self._camera.get_frame(timeout=1.0)
-            if frame is None:
-                continue
+                frame = self._camera.get_latest_frame()
+                if frame is None or frame is previous:
+                    if time.monotonic() - last_update > 0.5:
+                        self._action_executor.release_drag()
+                    time.sleep(0.005)
+                    continue
 
-            # Process frame
-            hands = self._hand_pipeline.process(frame.frame)
+                previous = frame
+                last_update = time.monotonic()
 
-            # Execute actions
-            if self._action_executor and self._config.action.enabled:
-                actions = self._action_executor.execute(hands)
-                if actions:
-                    logger.debug(f"Executed {len(actions)} actions")
+                # Process frame
+                hands = self._hand_pipeline.process(frame.frame)
 
-            # Broadcast to server
-            if self._server and self._server.is_running:
-                self._server.broadcast_gestures(hands)
+                # Execute actions
+                if self._config.action.enabled:
+                    actions = self._action_executor.execute(hands)
+                    if actions:
+                        logger.debug(f"Executed {len(actions)} actions")
+                else:
+                    self._action_executor.release_drag()
+
+                # Broadcast to server
+                if self._server and self._server.is_running:
+                    self._server.broadcast_gestures(hands)
+        finally:
+            self._action_executor.release_drag()
 
     def stop(self) -> None:
         """Stop all components."""
