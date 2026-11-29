@@ -15,6 +15,7 @@ CODEMAP:
 import asyncio
 import signal
 import sys
+import os
 import threading
 import time
 from pathlib import Path
@@ -93,7 +94,8 @@ class CammyApp:
         # Initialize server
         self._server = create_server(
             host=self._config.server.host,
-            ws_port=self._config.server.port,
+            # CAMMY_WS_PORT overrides the saved config (which pins 8765 once written)
+            ws_port=int(os.environ.get("CAMMY_WS_PORT", self._config.server.port)),
         )
 
         # Wire dependencies into REST API (also wires action_executed callback)
@@ -159,47 +161,52 @@ class CammyApp:
             if self._server and self._server.is_running:
                 self._server.broadcast_faces(faces)
 
+    HAND_STALE_RELEASE_S = 0.5
+
     def _hand_processing_loop(self) -> None:
         """Process frames for hand gesture detection."""
         logger.info("Hand processing thread started")
 
-        if self._action_executor is None:
-            raise RuntimeError('Hand processing requires an action executor')
+        executor = self._action_executor
         previous = None
         last_update = time.monotonic()
         try:
             while self._running:
                 if not self._camera or not self._camera.is_running():
-                    self._action_executor.release_drag()
+                    if executor:
+                        executor.release_drag()
                     time.sleep(0.1)
                     continue
 
-                frame = self._camera.get_latest_frame()
-                if frame is None or frame is previous:
-                    if time.monotonic() - last_update > 0.5:
-                        self._action_executor.release_drag()
-                    time.sleep(0.005)
+                # Blocks until a new frame arrives (no busy polling)
+                frame = self._camera.wait_for_new_frame(previous, timeout=0.1)
+                if frame is None:
+                    if executor and time.monotonic() - last_update > self.HAND_STALE_RELEASE_S:
+                        executor.release_drag()
                     continue
 
                 previous = frame
                 last_update = time.monotonic()
 
-                # Process frame
-                hands = self._hand_pipeline.process(frame.frame)
+                try:
+                    hands = self._hand_pipeline.process(frame.frame)
 
-                # Execute actions
-                if self._config.action.enabled:
-                    actions = self._action_executor.execute(hands)
-                    if actions:
-                        logger.debug(f"Executed {len(actions)} actions")
-                else:
-                    self._action_executor.release_drag()
+                    if executor and self._config.action.enabled:
+                        actions = executor.execute(hands)
+                        if actions:
+                            logger.debug(f"Executed {len(actions)} actions")
+                    elif executor:
+                        executor.release_drag()
 
-                # Broadcast to server
-                if self._server and self._server.is_running:
-                    self._server.broadcast_gestures(hands)
+                    if self._server and self._server.is_running:
+                        self._server.broadcast_gestures(hands)
+                except Exception:
+                    logger.exception("Hand processing failed for one frame")
+                    if executor:
+                        executor.release_drag()
         finally:
-            self._action_executor.release_drag()
+            if executor:
+                executor.release_drag()
 
     def stop(self) -> None:
         """Stop all components."""

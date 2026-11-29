@@ -361,6 +361,65 @@ class TestActionExecutorMouseControl(unittest.TestCase):
         self.assertEqual(mouse.set_button.call_args_list, [call(True), call(False)])
         self.assertEqual(mouse.move.call_args_list, [call(0.2, 0.3), call(0.4, 0.5)])
 
+    def _drag_executor(self):
+        from unittest.mock import Mock
+
+        executor = ActionExecutor()
+        mouse = Mock(spec=MouseControlAction)
+        mouse.set_button.return_value = ActionResult.SUCCESS
+        executor._mouse_control = mouse
+        return executor, mouse
+
+    @staticmethod
+    def _pinch(hand_type="Right"):
+        return DetectedHand(
+            gesture=GestureType.OK_SIGN, hand_type=hand_type, landmarks=[[0.2, 0.3, 0]] * 21
+        )
+
+    def test_disable_releases_held_drag(self):
+        from unittest.mock import call
+
+        executor, mouse = self._drag_executor()
+        executor.execute([self._pinch()])
+        executor.disable()
+        self.assertEqual(mouse.set_button.call_args_list, [call(True), call(False)])
+        executor.execute([self._pinch()])  # disabled: must not press again
+        self.assertEqual(mouse.set_button.call_count, 2)
+
+    def test_disable_mouse_control_releases_held_drag(self):
+        executor, mouse = self._drag_executor()
+        executor.execute([self._pinch()])
+        executor.disable_mouse_control()
+        mouse.set_button.assert_called_with(False)
+
+    def test_other_hand_taking_over_releases(self):
+        from unittest.mock import call
+
+        executor, mouse = self._drag_executor()
+        executor.execute([self._pinch("Right")])
+        executor.execute([self._pinch("Left")])
+        self.assertEqual(mouse.set_button.call_args_list, [call(True), call(False)])
+
+    def test_failed_release_is_retried(self):
+        executor, mouse = self._drag_executor()
+        executor.execute([self._pinch()])
+        mouse.set_button.return_value = ActionResult.FAILURE
+        executor.execute([])
+        executor.execute([])
+        self.assertEqual(executor._release_failures, 2)
+        mouse.set_button.return_value = ActionResult.SUCCESS
+        executor.execute([])
+        executor.execute([])
+        self.assertIsNone(executor._drag_hand)
+        self.assertEqual(executor._release_failures, 0)
+        self.assertEqual(mouse.set_button.call_count, 1 + 3)
+
+    def test_failed_press_does_not_mark_drag(self):
+        executor, mouse = self._drag_executor()
+        mouse.set_button.return_value = ActionResult.FAILURE
+        executor.execute([self._pinch()])
+        self.assertIsNone(executor._drag_hand)
+
     def test_ok_sign_triggers_click(self):
         """OK_SIGN gesture should trigger a mouse click action."""
         executor = ActionExecutor()

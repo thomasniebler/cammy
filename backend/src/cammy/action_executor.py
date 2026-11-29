@@ -479,12 +479,16 @@ class HyprlandPointer:
     def move_to(self, x: int, y: int) -> bool:
         return self._dispatch(f"dispatch movecursor {self.origin[0] + x} {self.origin[1] + y}")
 
-    def click(self, button_code: str = "0xC0") -> bool:
+    # ydotool button codes: low bits pick the button, 0x40 = press, 0x80 = release
+    BTN_LEFT_DOWN = "0x40"
+    BTN_LEFT_UP = "0x80"
+    BTN_LEFT_CLICK = "0xC0"  # down + up
+
+    def click(self, button_code: str = BTN_LEFT_CLICK) -> bool:
         if not self._ydotool:
             return False
         import subprocess
 
-        # 0xC0 = left button down + up
         r = subprocess.run(
             [self._ydotool, "click", button_code], env=self._env, capture_output=True, timeout=2
         )
@@ -601,7 +605,7 @@ class MouseControlAction:
         """Send one left-button transition for a tracked pinch."""
         try:
             if self._hypr:
-                code = "0x40" if pressed else "0x80"
+                code = HyprlandPointer.BTN_LEFT_DOWN if pressed else HyprlandPointer.BTN_LEFT_UP
                 return ActionResult.SUCCESS if self._hypr.click(code) else ActionResult.FAILURE
             if self._pyautogui:
                 transition = self._pyautogui.mouseDown if pressed else self._pyautogui.mouseUp
@@ -652,14 +656,39 @@ class ActionExecutor:
         self._enabled = True
         self._mouse_enabled = mouse_control_enabled
         self._drag_hand = None
+        self._drag_lock = threading.RLock()
+        self._release_failures = 0
 
         # Callback called after each successful action
         self._on_action_executed: Optional[Callable[[Dict[str, Any]], None]] = None
 
+    RELEASE_FAILURE_WARN_AFTER = 3
+
     def release_drag(self) -> None:
-        if self._drag_hand is not None:
+        """Release a held drag button. A failed release stays pending and is retried."""
+        with self._drag_lock:
+            if self._drag_hand is None:
+                return
             if self._mouse_control.set_button(False) == ActionResult.SUCCESS:
                 self._drag_hand = None
+                self._release_failures = 0
+                return
+            self._release_failures += 1
+            if self._release_failures == self.RELEASE_FAILURE_WARN_AFTER:
+                logger.error(
+                    "Mouse button release failed %d times; the button may be stuck down",
+                    self._release_failures,
+                )
+
+    def _press_drag(self, hand_type) -> ActionResult:
+        """Press the button unless the executor was disabled meanwhile."""
+        with self._drag_lock:
+            if not (self._enabled and self._mouse_enabled):
+                return ActionResult.SKIP
+            result = self._mouse_control.set_button(True)
+            if result == ActionResult.SUCCESS:
+                self._drag_hand = hand_type
+            return result
 
     def set_on_action_executed(self, callback: Optional[Callable[[Dict[str, Any]], None]]) -> None:
         """Set a callback invoked after each executed action.
@@ -722,9 +751,7 @@ class ActionExecutor:
                     self._mouse_control.move(*hand.landmarks[8][:2])
                     if self._drag_hand is not None:
                         continue
-                    result = self._mouse_control.set_button(True)
-                    if result == ActionResult.SUCCESS:
-                        self._drag_hand = hand.hand_type
+                    result = self._press_drag(hand.hand_type)
                 elif self._check_cooldown("mouse_click", self.MOUSE_CLICK_COOLDOWN_MS):
                     result = self._mouse_control.click()
                 else:
@@ -842,8 +869,9 @@ class ActionExecutor:
 
     def disable(self) -> None:
         """Disable action execution."""
-        self._enabled = False
-        self.release_drag()
+        with self._drag_lock:
+            self._enabled = False
+            self.release_drag()
 
     def enable_mouse_control(self) -> None:
         """Enable finger-pointer mouse control."""
@@ -852,8 +880,9 @@ class ActionExecutor:
 
     def disable_mouse_control(self) -> None:
         """Disable finger-pointer mouse control."""
-        self._mouse_enabled = False
-        self.release_drag()
+        with self._drag_lock:
+            self._mouse_enabled = False
+            self.release_drag()
         self._mouse_control.reset_smoothing()
         logger.info("Mouse control disabled")
 

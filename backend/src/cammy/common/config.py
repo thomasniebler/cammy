@@ -56,7 +56,7 @@ class ServerConfig:
     """Server-related configuration."""
 
     host: str = "127.0.0.1"
-    port: int = 8765
+    port: int = int(os.environ.get("CAMMY_WS_PORT", "8765"))
     ws_heartbeat_interval: int = 30
 
     def to_dict(self) -> Dict:
