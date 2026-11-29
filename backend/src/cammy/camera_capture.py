@@ -113,7 +113,7 @@ class CameraReader(threading.Thread):
         self._stop_event = threading.Event()
         self._frame_time = 1.0 / target_fps
         self._latest_frame: Optional[CameraFrame] = None
-        self._latest_frame_lock = threading.Lock()
+        self._latest_frame_lock = threading.Condition()
 
     def run(self) -> None:
         """Main capture loop running in thread."""
@@ -158,6 +158,7 @@ class CameraReader(threading.Thread):
                 # Always update the latest-frame cache (non-destructive, used by MJPEG stream)
                 with self._latest_frame_lock:
                     self._latest_frame = camera_frame
+                    self._latest_frame_lock.notify_all()
 
                 # Non-blocking put - drop frame if queue is full
                 if not self._frame_queue.put_nowait(camera_frame):
@@ -185,6 +186,17 @@ class CameraReader(threading.Thread):
         """Return the most recent frame without consuming it from the queue."""
         with self._latest_frame_lock:
             return self._latest_frame
+
+    def wait_for_new_frame(
+        self, previous: Optional[CameraFrame], timeout: float
+    ) -> Optional[CameraFrame]:
+        """Block until a frame newer than ``previous`` arrives; None on timeout."""
+        with self._latest_frame_lock:
+            self._latest_frame_lock.wait_for(
+                lambda: self._latest_frame is not previous, timeout=timeout
+            )
+            frame = self._latest_frame
+        return None if frame is previous else frame
 
     @property
     def frame_queue(self) -> ThreadSafeQueue:
@@ -279,6 +291,16 @@ class CameraCapture:
         if reader is None:
             return None
         return reader.peek_latest_frame()
+
+    def wait_for_new_frame(
+        self, previous: Optional[CameraFrame], timeout: float = 0.1
+    ) -> Optional[CameraFrame]:
+        """Block until a frame newer than ``previous`` is available (None on timeout)."""
+        reader = self._reader
+        if reader is None:
+            time.sleep(timeout)
+            return None
+        return reader.wait_for_new_frame(previous, timeout)
 
     def get_available_cameras(self) -> List[CameraInfo]:
         """Get list of available cameras."""

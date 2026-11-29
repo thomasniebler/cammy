@@ -156,3 +156,37 @@ class TestDetectedHandFingertip(unittest.TestCase):
         for g in (GestureType.POINTING, GestureType.FIST):
             d = DetectedHand(gesture=g, landmarks=lm).to_dict()
             self.assertIn("fingertip", d)
+
+
+class TestWaitForNewFrame(unittest.TestCase):
+    def _reader(self):
+        from cammy.camera_capture import CameraReader
+        import inspect
+        r = CameraReader.__new__(CameraReader)
+        r._latest_frame = None
+        r._latest_frame_lock = threading.Condition()
+        return r
+
+    def _publish(self, r, frame):
+        with r._latest_frame_lock:
+            r._latest_frame = frame
+            r._latest_frame_lock.notify_all()
+
+    def test_times_out_without_new_frame(self):
+        r = self._reader()
+        self.assertIsNone(r.wait_for_new_frame(None, timeout=0.05))
+        f = object()
+        self._publish(r, f)
+        self.assertIsNone(r.wait_for_new_frame(f, timeout=0.05))
+
+    def test_returns_immediately_for_unseen_frame(self):
+        r = self._reader()
+        f = object()
+        self._publish(r, f)
+        self.assertIs(r.wait_for_new_frame(None, timeout=1.0), f)
+
+    def test_wakes_when_frame_published(self):
+        r = self._reader()
+        f = object()
+        threading.Timer(0.05, self._publish, args=(r, f)).start()
+        self.assertIs(r.wait_for_new_frame(None, timeout=2.0), f)

@@ -20,7 +20,7 @@ export default defineConfig({
       },
       '/api': apiTarget,
       '/ws': {
-        target: 'ws://localhost:8765',
+        target: `ws://localhost:${process.env.CAMMY_WS_PORT ?? 8765}`,
         ws: true,
       },
     },

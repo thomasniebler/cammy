@@ -623,7 +623,7 @@ class CammyServer:
     def __init__(
         self,
         host: str = "127.0.0.1",
-        ws_port: int = 8765,
+        ws_port: int = int(os.environ.get("CAMMY_WS_PORT", "8765")),
         rest_port: int = int(os.environ.get("CAMMY_API_PORT", "8000")),
     ):
         """Initialize combined server.
@@ -760,7 +760,7 @@ class CammyServer:
 
 def create_server(
     host: str = "127.0.0.1",
-    ws_port: int = 8765,
+    ws_port: int = int(os.environ.get("CAMMY_WS_PORT", "8765")),
     rest_port: int = int(os.environ.get("CAMMY_API_PORT", "8000")),
 ) -> CammyServer:
     """Factory to create server.

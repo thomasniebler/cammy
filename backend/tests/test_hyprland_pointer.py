@@ -256,3 +256,17 @@ class TestEdgeClamping(unittest.TestCase):
         self.assertEqual(calls[0], (1919, 1079))
         # camera (1, 0): mirrored x=0 -> first column, top row
         self.assertEqual(calls[1], (0, 0))
+
+
+class TestButtonTransitions(unittest.TestCase):
+    def test_set_button_uses_separate_down_and_up_codes(self):
+        calls = []
+        pointer = mock.Mock(spec=HyprlandPointer)
+        pointer.click.side_effect = lambda code: calls.append(code) or True
+        mc = MouseControlAction.__new__(MouseControlAction)
+        mc._hypr = pointer
+        mc._pyautogui = None
+        self.assertEqual(mc.set_button(True), ActionResult.SUCCESS)
+        self.assertEqual(mc.set_button(False), ActionResult.SUCCESS)
+        self.assertEqual(calls, [HyprlandPointer.BTN_LEFT_DOWN, HyprlandPointer.BTN_LEFT_UP])
+        self.assertEqual(calls, ["0x40", "0x80"])

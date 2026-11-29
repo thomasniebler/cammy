@@ -160,6 +160,10 @@ ShellAction
 
 - ActionExecutor uses threading.Lock for debounce tracking
 
+## Pinch drag
+
+MouseControlAction.set_button sends separate left-button transitions. ActionExecutor tracks the pinching hand and release_drag releases its button on gesture loss, disable, or shutdown. Drag state is guarded by `_drag_lock`; `_press_drag` re-checks enabled state under it, and a failed release stays pending and is retried (error logged after 3 failures). Button codes are `HyprlandPointer.BTN_LEFT_DOWN/UP/CLICK`. The hand loop in `main.py` blocks on `CameraCapture.wait_for_new_frame`, survives per-frame errors, and releases after 0.5 s without frames.
+
 ## Notes for Future Agents
 
 - POINTING and OK_SIGN gestures are reserved for mouse control; custom mappings for
