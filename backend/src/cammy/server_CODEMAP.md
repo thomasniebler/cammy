@@ -47,7 +47,7 @@ src/cammy/server.py
 | GET | `/cameras` | List cameras and the current device index |
 | POST | `/camera` | Switch camera `{device_index}` (422 if it cannot be opened) |
 | DELETE | `/identities/{name}` | Delete identity |
-| GET | `/metrics` | Get system metrics |
+| GET | `/metrics` | Live metrics: camera `fps`, `rates` (hand/face frames per second), per-stage latency incl. `hand_end_to_end` (capture → reaction) |
 | GET | `/gestures/mapping` | Get gesture mappings |
 | POST | `/gestures/mapping` | Set gesture mapping |
 

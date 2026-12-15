@@ -13,9 +13,11 @@ CODEMAP:
 - ShellAction: Shell command action
 """
 
+import math
 import time
 import threading
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional, Dict, Any, Callable, List, Tuple
 from dataclasses import dataclass, field
@@ -491,23 +493,71 @@ class HyprlandPointer:
         return r.returncode == 0
 
 
+class OneEuroFilter:
+    """Speed-adaptive low-pass filter (Casiez et al., "1 Euro Filter").
+
+    A fixed smoothing factor has to pick between jitter and lag. This filter
+    smooths hard while the signal is nearly still (no cursor jitter) and
+    barely at all while it moves fast (no lag).
+    """
+
+    def __init__(self, min_cutoff: float = 1.0, beta: float = 10.0, d_cutoff: float = 1.0):
+        """
+        Args:
+            min_cutoff: Cutoff (Hz) at rest. Lower = steadier but laggier at low speed.
+            beta: Cutoff gained per unit of speed. Higher = less lag when moving.
+            d_cutoff: Cutoff (Hz) for the speed estimate itself.
+        """
+        self._min_cutoff = min_cutoff
+        self._beta = beta
+        self._d_cutoff = d_cutoff
+        self.value: Optional[float] = None
+        self._speed = 0.0
+        self._last_time: Optional[float] = None
+
+    @staticmethod
+    def _alpha(cutoff: float, dt: float) -> float:
+        tau = 1.0 / (2.0 * math.pi * cutoff)
+        return 1.0 / (1.0 + tau / dt)
+
+    def reset(self) -> None:
+        self.value = None
+        self._speed = 0.0
+        self._last_time = None
+
+    def __call__(self, new_value: float, timestamp: float) -> float:
+        if self.value is None or self._last_time is None or timestamp <= self._last_time:
+            self.value = new_value
+            self._speed = 0.0
+            self._last_time = timestamp
+            return new_value
+        dt = timestamp - self._last_time
+        self._last_time = timestamp
+        raw_speed = (new_value - self.value) / dt
+        a_d = self._alpha(self._d_cutoff, dt)
+        self._speed = a_d * raw_speed + (1 - a_d) * self._speed
+        a = self._alpha(self._min_cutoff + self._beta * abs(self._speed), dt)
+        self.value = a * new_value + (1 - a) * self.value
+        return self.value
+
+
 class MouseControlAction:
     """Mouse cursor movement and click actions via finger pointer tracking.
 
-    Uses exponential moving average (EMA) smoothing to reduce jitter.
-    The X axis is mirrored so that moving the finger right moves the cursor
-    right, matching the typical mirrored camera preview.
+    Smooths with a One Euro filter: steady while the finger rests, immediate
+    while it moves. The X axis is mirrored so that moving the finger right
+    moves the cursor right, matching the typical mirrored camera preview.
     """
 
-    def __init__(self, smoothing: float = 0.2):
+    def __init__(self, min_cutoff: float = 1.0, beta: float = 10.0):
         """Initialize mouse control action.
 
         Args:
-            smoothing: EMA alpha (0–1). Lower = smoother but laggier.
+            min_cutoff: Smoothing cutoff (Hz) at rest. Lower = steadier, laggier.
+            beta: Responsiveness gain with finger speed. Higher = less lag.
         """
-        self._smoothing = smoothing
-        self._smooth_x: Optional[float] = None
-        self._smooth_y: Optional[float] = None
+        self._filter_x = OneEuroFilter(min_cutoff=min_cutoff, beta=beta)
+        self._filter_y = OneEuroFilter(min_cutoff=min_cutoff, beta=beta)
         self._pyautogui = None
         self._screen_size: Optional[Tuple[int, int]] = None
         self._hypr: Optional[HyprlandPointer] = None
@@ -536,18 +586,15 @@ class MouseControlAction:
             self._screen_size = self._pyautogui.size()
         return self._screen_size or (1920, 1080)
 
-    def _apply_ema(self, new_value: float, smooth_value: Optional[float]) -> float:
-        """Apply one EMA step: alpha * new + (1-alpha) * old."""
-        if smooth_value is None:
-            return new_value
-        return self._smoothing * new_value + (1 - self._smoothing) * smooth_value
-
-    def move(self, norm_x: float, norm_y: float) -> ActionResult:
+    def move(
+        self, norm_x: float, norm_y: float, timestamp: Optional[float] = None
+    ) -> ActionResult:
         """Move the cursor to a normalised position (0–1).
 
         Args:
             norm_x: Normalised X in camera frame (0 = left, 1 = right)
             norm_y: Normalised Y in camera frame (0 = top,  1 = bottom)
+            timestamp: Time of the sample in seconds (default: now)
 
         Returns:
             ActionResult
@@ -558,15 +605,16 @@ class MouseControlAction:
         # Mirror X so that right-in-camera → right-on-screen
         mirrored_x = 1.0 - norm_x
 
-        # EMA smoothing
-        self._smooth_x = self._apply_ema(mirrored_x, self._smooth_x)
-        self._smooth_y = self._apply_ema(norm_y, self._smooth_y)
+        # Speed-adaptive smoothing
+        now = time.monotonic() if timestamp is None else timestamp
+        smooth_x = self._filter_x(mirrored_x, now)
+        smooth_y = self._filter_y(norm_y, now)
 
         screen_w, screen_h = self._get_screen_size()
         # Clamp to the last pixel: 1.0 * width is one past the edge, which on a
         # multi-monitor layout is the neighbouring monitor.
-        screen_x = min(int(max(0.0, min(self._smooth_x, 1.0)) * screen_w), screen_w - 1)
-        screen_y = min(int(max(0.0, min(self._smooth_y, 1.0)) * screen_h), screen_h - 1)
+        screen_x = min(int(max(0.0, min(smooth_x, 1.0)) * screen_w), screen_w - 1)
+        screen_y = min(int(max(0.0, min(smooth_y, 1.0)) * screen_h), screen_h - 1)
 
         try:
             if self._hypr:
@@ -598,9 +646,9 @@ class MouseControlAction:
             return ActionResult.FAILURE
 
     def reset_smoothing(self) -> None:
-        """Reset EMA state so the next move starts without lag."""
-        self._smooth_x = None
-        self._smooth_y = None
+        """Reset filter state so the next move starts without lag."""
+        self._filter_x.reset()
+        self._filter_y.reset()
 
 
 class ActionExecutor:
@@ -629,6 +677,11 @@ class ActionExecutor:
         self._webhook = WebhookAction()
         self._shell = ShellAction()
         self._mouse_control = MouseControlAction()
+        # Shell commands and webhooks can take seconds; they must never stall
+        # the hand-tracking loop that calls execute().
+        self._slow_actions = ThreadPoolExecutor(max_workers=2, thread_name_prefix="SlowAction")
+        # Names of slow actions that are queued or running (at most one each)
+        self._slow_pending: set = set()
 
         # Debounce tracking
         self._last_action_time: Dict[str, float] = {}
@@ -785,10 +838,35 @@ class ActionExecutor:
         """Execute a single action, routing by command_type."""
         cmd_type = config.command_type
 
-        if cmd_type == "webhook":
-            return self._webhook.execute(config.payload)
-        elif cmd_type == "shell":
-            return self._shell.execute(config.payload)
+        if cmd_type in ("webhook", "shell"):
+            # Fire and forget: the handler logs its own failures. An action
+            # that is still queued or running is not submitted again, so a
+            # command slower than its cooldown cannot pile up a backlog.
+            handler = self._webhook if cmd_type == "webhook" else self._shell
+            name = config.action_name
+            with self._lock:
+                if name in self._slow_pending:
+                    logger.debug(f"{name} still running, not started again")
+                    return ActionResult.FAILURE
+                self._slow_pending.add(name)
+
+            def run() -> None:
+                try:
+                    # Actions may have been disabled while this one was queued
+                    if self._enabled:
+                        handler.execute(config.payload)
+                finally:
+                    with self._lock:
+                        self._slow_pending.discard(name)
+
+            try:
+                self._slow_actions.submit(run)
+            except RuntimeError:
+                # Pool already shut down: the app is stopping
+                with self._lock:
+                    self._slow_pending.discard(name)
+                return ActionResult.FAILURE
+            return ActionResult.SUCCESS
         else:
             # Default: keypress
             return self._key_press.execute(config.payload)
@@ -806,6 +884,14 @@ class ActionExecutor:
     def disable(self) -> None:
         """Disable action execution."""
         self._enabled = False
+
+    def shutdown(self) -> None:
+        """Stop for good: no new actions, queued slow actions are cancelled.
+
+        A shell command or webhook that is already running is left to finish.
+        """
+        self._enabled = False
+        self._slow_actions.shutdown(wait=False, cancel_futures=True)
 
     def enable_mouse_control(self) -> None:
         """Enable finger-pointer mouse control."""

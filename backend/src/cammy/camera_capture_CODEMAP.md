@@ -52,9 +52,11 @@ CameraCapture
 └── _config: CameraConfig
 
 CameraReader (threading.Thread)
-├── run() → captures frames continuously
-├── _frame_queue → output queue
-└── _cap → cv2.VideoCapture
+├── run() → captures frames continuously (paced by the camera, no extra sleep)
+├── _latest_frame + _frame_ready (Condition) → newest frame, shared by all consumers
+├── wait_for_frame(after_timestamp, timeout) → blocks until a newer frame exists
+├── _frame_queue → legacy output queue (keeps only the newest frames)
+└── _cap → cv2.VideoCapture (width/height/fps from CameraConfig)
 ```
 
 ## Data Flow
@@ -65,11 +67,19 @@ CameraReader (threading.Thread)
      ▼ (cv2.VideoCapture)
 [CameraReader Thread]
      │
-     ▼ (ThreadSafeQueue)
-[CameraCapture.get_frame()]
+     ▼ (latest frame + Condition)
+[CameraCapture.get_fresh_frame(after_timestamp)]
      │
      ▼
-[Pipeline]
+[Face loop]  [Hand loop]   ← each gets the newest frame; nobody consumes it
+```
+
+Consumers pass the timestamp of the frame they processed last. They never share
+a queue (that made face and hand loops take frames from each other) and never
+work through a backlog. `get_frame()` (queue based, consuming) is kept for
+compatibility only.
+
+```
 ```
 
 ## Usage
@@ -82,9 +92,11 @@ capture = create_camera_capture(device_index=0, target_fps=30)
 capture.start()
 
 # Get frames
+last = 0.0
 while True:
-    frame = capture.get_frame(timeout=1.0)
+    frame = capture.get_fresh_frame(last, timeout=1.0)
     if frame:
+        last = frame.timestamp
         process(frame.frame)
 
 capture.stop()

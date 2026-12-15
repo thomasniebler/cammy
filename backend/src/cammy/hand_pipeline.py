@@ -73,6 +73,7 @@ class HandDetector:
         self._min_tracking_confidence = min_tracking_confidence
         self._detector = None
         self._mp = None
+        self._last_timestamp_ms = 0
         self._initialize()
 
     def _initialize(self) -> None:
@@ -97,7 +98,9 @@ class HandDetector:
             base_options = mp_tasks.BaseOptions(model_asset_path=model_path)
             options = vision.HandLandmarkerOptions(
                 base_options=base_options,
-                running_mode=vision.RunningMode.IMAGE,
+                # VIDEO mode tracks hands from frame to frame: the (slow) palm
+                # detector only runs when tracking is lost, not on every frame.
+                running_mode=vision.RunningMode.VIDEO,
                 num_hands=self._max_hands,
                 min_hand_detection_confidence=self._min_detection_confidence,
                 min_hand_presence_confidence=0.5,
@@ -105,7 +108,9 @@ class HandDetector:
             )
             self._detector = vision.HandLandmarker.create_from_options(options)
             self._mp = mp
-            logger.info(f"Hand detector initialized (max_hands={self._max_hands})")
+            logger.info(
+                f"Hand detector initialized (max_hands={self._max_hands}, video tracking)"
+            )
         except Exception as e:
             logger.warning(f"MediaPipe hand init failed: {e}")
 
@@ -125,7 +130,10 @@ class HandDetector:
         mp_image = self._mp.Image(
             image_format=self._mp.ImageFormat.SRGB, data=rgb_frame
         )
-        result = self._detector.detect(mp_image)
+        # VIDEO mode needs strictly increasing timestamps
+        timestamp_ms = max(int(time.monotonic() * 1000), self._last_timestamp_ms + 1)
+        self._last_timestamp_ms = timestamp_ms
+        result = self._detector.detect_for_video(mp_image, timestamp_ms)
 
         hands = []
         for idx, landmarks in enumerate(result.hand_landmarks):
@@ -310,6 +318,8 @@ class HandPipeline:
         min_confidence: float = 0.5,
         use_builtin_gestures: bool = True,
         metrics: Optional[SystemMetrics] = None,
+        min_detection_confidence: float = 0.5,
+        min_tracking_confidence: float = 0.5,
     ):
         """Initialize hand pipeline.
 
@@ -318,12 +328,18 @@ class HandPipeline:
             min_confidence: Minimum confidence threshold
             use_builtin_gestures: Use MediaPipe built-in gestures
             metrics: System metrics
+            min_detection_confidence: MediaPipe palm detection confidence
+            min_tracking_confidence: MediaPipe landmark tracking confidence
         """
         self._max_hands = max_hands
         self._min_confidence = min_confidence
         self._metrics = metrics or SystemMetrics()
 
-        self._detector = HandDetector(max_hands=max_hands)
+        self._detector = HandDetector(
+            max_hands=max_hands,
+            min_detection_confidence=min_detection_confidence,
+            min_tracking_confidence=min_tracking_confidence,
+        )
         self._classifier = GestureClassifier(use_builtin=use_builtin_gestures)
 
         self._running = False
@@ -410,12 +426,18 @@ class HandPipeline:
 def create_hand_pipeline(
     max_hands: int = 2,
     min_confidence: float = 0.5,
+    metrics: Optional[SystemMetrics] = None,
+    min_detection_confidence: float = 0.5,
+    min_tracking_confidence: float = 0.5,
 ) -> HandPipeline:
     """Factory to create hand pipeline.
 
     Args:
         max_hands: Maximum hands to detect
         min_confidence: Minimum confidence
+        metrics: Shared system metrics
+        min_detection_confidence: MediaPipe palm detection confidence
+        min_tracking_confidence: MediaPipe landmark tracking confidence
 
     Returns:
         HandPipeline instance
@@ -423,4 +445,7 @@ def create_hand_pipeline(
     return HandPipeline(
         max_hands=max_hands,
         min_confidence=min_confidence,
+        metrics=metrics,
+        min_detection_confidence=min_detection_confidence,
+        min_tracking_confidence=min_tracking_confidence,
     )

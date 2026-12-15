@@ -17,6 +17,14 @@ class PipelineMetrics:
     total_latency_ms: float = 0.0
     min_latency_ms: float = float("inf")
     max_latency_ms: float = 0.0
+    # Last measurements, for a "what is it doing right now" average
+    recent: deque = field(default_factory=lambda: deque(maxlen=120), repr=False)
+
+    @property
+    def recent_latency_ms(self) -> float:
+        """Average latency over the most recent measurements."""
+        samples = list(self.recent)
+        return sum(samples) / len(samples) if samples else 0.0
 
     @property
     def avg_latency_ms(self) -> float:
@@ -31,6 +39,7 @@ class PipelineMetrics:
         self.total_latency_ms += latency_ms
         self.min_latency_ms = min(self.min_latency_ms, latency_ms)
         self.max_latency_ms = max(self.max_latency_ms, latency_ms)
+        self.recent.append(latency_ms)
 
     def record_error(self) -> None:
         """Record an error."""
@@ -43,6 +52,7 @@ class PipelineMetrics:
             "count": self.count,
             "errors": self.errors,
             "avg_latency_ms": round(self.avg_latency_ms, 2),
+            "recent_latency_ms": round(self.recent_latency_ms, 2),
             "min_latency_ms": round(self.min_latency_ms, 2)
             if self.min_latency_ms != float("inf")
             else 0,
@@ -60,6 +70,7 @@ class SystemMetrics:
     def __post_init__(self) -> None:
         """Initialize default pipelines."""
         self._fps_timestamps: deque = deque(maxlen=self.fps_window)
+        self._rate_timestamps: Dict[str, deque] = {}
         self._lock = threading.Lock()
 
     def get_or_create_pipeline(self, name: str) -> PipelineMetrics:
@@ -84,6 +95,23 @@ class SystemMetrics:
                 return 0.0
             return (len(self._fps_timestamps) - 1) / elapsed
 
+    def record_rate(self, name: str) -> None:
+        """Record one event of a named rate (e.g. processed hand frames)."""
+        with self._lock:
+            stamps = self._rate_timestamps.get(name)
+            if stamps is None:
+                stamps = self._rate_timestamps[name] = deque(maxlen=self.fps_window)
+            stamps.append(time.time())
+
+    def get_rate(self, name: str) -> float:
+        """Events per second of a named rate; 0 if it went quiet."""
+        with self._lock:
+            stamps = list(self._rate_timestamps.get(name, ()))
+        if len(stamps) < 2 or time.time() - stamps[-1] > 2.0:
+            return 0.0
+        elapsed = stamps[-1] - stamps[0]
+        return (len(stamps) - 1) / elapsed if elapsed > 0 else 0.0
+
     def record_pipeline_latency(self, pipeline: str, latency_ms: float) -> None:
         """Record pipeline latency."""
         metrics = self.get_or_create_pipeline(pipeline)
@@ -96,13 +124,18 @@ class SystemMetrics:
 
     def to_dict(self) -> Dict:
         """Convert to dictionary."""
+        # get_fps()/get_rate() take the (non-reentrant) lock themselves
+        fps = round(self.get_fps(), 2)
         with self._lock:
-            return {
-                "fps": round(self.get_fps(), 2),
-                "pipelines": {
-                    name: metrics.to_dict() for name, metrics in self.pipelines.items()
-                },
+            rate_names = list(self._rate_timestamps)
+            pipelines = {
+                name: metrics.to_dict() for name, metrics in self.pipelines.items()
             }
+        return {
+            "fps": fps,
+            "rates": {name: round(self.get_rate(name), 2) for name in rate_names},
+            "pipelines": pipelines,
+        }
 
 
 class LatencyTracker:

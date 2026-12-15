@@ -45,6 +45,12 @@ interface LastAction {
   cooldown_ms: number
 }
 
+interface BackendMetrics {
+  fps: number
+  rates?: Record<string, number>
+  pipelines?: Record<string, { recent_latency_ms?: number }>
+}
+
 type Tab = 'main' | 'overview'
 
 const GESTURE_EMOJI: Record<string, string> = {
@@ -314,6 +320,7 @@ function App() {
   const [newIdentity, setNewIdentity] = useState('')
   const [identityMsg, setIdentityMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [enrolling, setEnrolling] = useState(false)
+  const [metrics, setMetrics] = useState<BackendMetrics | null>(null)
 
   // Command editor state
   const [editingCmd, setEditingCmd] = useState<Command | null>(null)
@@ -370,6 +377,21 @@ function App() {
       }
     }, 500)
     return () => clearInterval(t)
+  }, [])
+
+  // Live speed numbers from the backend
+  useEffect(() => {
+    let cancelled = false
+    async function poll() {
+      try {
+        const res = await fetch('/api/metrics')
+        const data = await res.json()
+        if (!cancelled && typeof data.fps === 'number') setMetrics(data)
+      } catch { /* API not available */ }
+    }
+    poll()
+    const t = setInterval(poll, 1000)
+    return () => { cancelled = true; clearInterval(t) }
   }, [])
 
   // ── Camera selection ────────────────────────────────────────────────────────
@@ -786,6 +808,13 @@ function App() {
                 <div className="metric-row"><span>Faces</span><span>{faces.length}</span></div>
                 <div className="metric-row"><span>Hands</span><span>{hands.length}</span></div>
                 <div className="metric-row"><span>Backend</span><span>{wsConnected ? '🟢' : '🔴'}</span></div>
+                {metrics && (
+                  <>
+                    <div className="metric-row"><span>Camera fps</span><span>{metrics.fps.toFixed(1)}</span></div>
+                    <div className="metric-row"><span>Hand tracking fps</span><span>{(metrics.rates?.hand ?? 0).toFixed(1)}</span></div>
+                    <div className="metric-row"><span>Capture → reaction</span><span>{(metrics.pipelines?.hand_end_to_end?.recent_latency_ms ?? 0).toFixed(0)} ms</span></div>
+                  </>
+                )}
               </div>
             </div>
 

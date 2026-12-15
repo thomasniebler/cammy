@@ -22,7 +22,7 @@ src/cammy/hand_pipeline.py
 
 | Function | Description | Returns |
 |----------|-------------|--------|
-| `create_hand_pipeline(max_hands, min_confidence)` | Factory to create pipeline | `HandPipeline` |
+| `create_hand_pipeline(max_hands, min_confidence, metrics, min_detection_confidence, min_tracking_confidence)` | Factory to create pipeline | `HandPipeline` |
 
 ### Classes
 
@@ -38,8 +38,8 @@ src/cammy/hand_pipeline.py
 [Frame]
      │
      ▼
-[HandDetector.detect()]
-     │
+[HandDetector.detect()]   ← MediaPipe VIDEO mode: tracks hands across frames,
+     │                           palm detection only when tracking is lost
      ▼ (21 landmarks per hand)
 [GestureClassifier.classify()]
      │

@@ -244,7 +244,7 @@ class TestEdgeClamping(unittest.TestCase):
                 return True
 
         for nx, ny in [(0.0, 1.0), (1.0, 0.0), (-0.5, 2.0), (1.5, -1.0)]:
-            action = MouseControlAction(smoothing=1.0)
+            action = MouseControlAction()
             action._pyautogui = None
             action._hypr = FakeHypr()
             action.move(nx, ny)

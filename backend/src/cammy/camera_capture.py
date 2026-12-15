@@ -93,6 +93,8 @@ class CameraReader(threading.Thread):
         target_fps: int = 30,
         frame_queue: Optional[ThreadSafeQueue] = None,
         metrics: Optional[SystemMetrics] = None,
+        width: int = 640,
+        height: int = 480,
     ):
         """Initialize the camera reader.
 
@@ -101,10 +103,14 @@ class CameraReader(threading.Thread):
             target_fps: Target frames per second
             frame_queue: Queue to put frames into
             metrics: System metrics for tracking
+            width: Requested frame width
+            height: Requested frame height
         """
         super().__init__(daemon=True, name="CameraReader")
         self._device_index = device_index
         self._target_fps = target_fps
+        self._width = width
+        self._height = height
         self._frame_queue = frame_queue or ThreadSafeQueue(maxsize=2, name="frames")
         self._metrics = metrics
         self._cap: Optional[cv2.VideoCapture] = None
@@ -114,6 +120,8 @@ class CameraReader(threading.Thread):
         self._frame_time = 1.0 / target_fps
         self._latest_frame: Optional[CameraFrame] = None
         self._latest_frame_lock = threading.Lock()
+        # Wakes consumers blocked in wait_for_frame() as soon as a frame lands
+        self._frame_ready = threading.Condition(self._latest_frame_lock)
 
     def run(self) -> None:
         """Main capture loop running in thread."""
@@ -131,14 +139,17 @@ class CameraReader(threading.Thread):
             return
 
         # Configure camera
-        self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-        self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+        self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._width)
+        self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._height)
         self._cap.set(cv2.CAP_PROP_FPS, self._target_fps)
+        # Keep the driver from handing out stale frames (ignored where unsupported)
+        self._cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
         self._running = True
         logger.info(f"Camera reader started for device {self._device_index}")
 
         while self._running and not self._stop_event.is_set():
+            loop_start = time.perf_counter()
             with LatencyTracker(self._metrics or SystemMetrics(), "capture"):
                 ret, frame = self._cap.read()
 
@@ -155,19 +166,27 @@ class CameraReader(threading.Thread):
                     height=frame.shape[0],
                 )
 
-                # Always update the latest-frame cache (non-destructive, used by MJPEG stream)
-                with self._latest_frame_lock:
+                # Publish as the latest frame and wake every waiting consumer
+                with self._frame_ready:
                     self._latest_frame = camera_frame
+                    self._frame_ready.notify_all()
 
-                # Non-blocking put - drop frame if queue is full
+                # Legacy queue: keep only the newest frames (drop the oldest)
                 if not self._frame_queue.put_nowait(camera_frame):
-                    logger.debug("Frame queue full, dropping frame")
+                    try:
+                        self._frame_queue.get_nowait()
+                    except Exception:
+                        pass
+                    self._frame_queue.put_nowait(camera_frame)
 
                 if self._metrics:
                     self._metrics.record_fps()
 
-                # Sleep to maintain target FPS
-                time.sleep(self._frame_time)
+            # cap.read() already blocks until the camera delivers a frame, so
+            # only sleep off whatever is left of the frame interval (if any).
+            remaining = self._frame_time - (time.perf_counter() - loop_start)
+            if remaining > 0:
+                time.sleep(remaining)
 
         self._cap.release()
         logger.info("Camera reader stopped")
@@ -186,6 +205,29 @@ class CameraReader(threading.Thread):
         with self._latest_frame_lock:
             return self._latest_frame
 
+    def wait_for_frame(
+        self, after_timestamp: float = 0.0, timeout: float = 1.0
+    ) -> Optional[CameraFrame]:
+        """Block until a frame newer than ``after_timestamp`` is available.
+
+        Non-destructive: every caller gets the newest frame, so several
+        consumers (face, hand) never take frames away from each other and never
+        work on a backlog of old ones.
+
+        Returns:
+            The newest frame, or None on timeout.
+        """
+        with self._frame_ready:
+            self._frame_ready.wait_for(
+                lambda: self._latest_frame is not None
+                and self._latest_frame.timestamp > after_timestamp,
+                timeout=timeout,
+            )
+            frame = self._latest_frame
+        if frame is None or frame.timestamp <= after_timestamp:
+            return None
+        return frame
+
     @property
     def frame_queue(self) -> ThreadSafeQueue:
         """Get the frame queue."""
@@ -198,15 +240,20 @@ class CameraCapture:
     Manages camera reader thread and provides frame access.
     """
 
-    def __init__(self, config: Optional[CameraConfig] = None):
+    def __init__(
+        self,
+        config: Optional[CameraConfig] = None,
+        metrics: Optional[SystemMetrics] = None,
+    ):
         """Initialize camera capture.
 
         Args:
             config: Camera configuration
+            metrics: Shared system metrics (own instance if omitted)
         """
         self._config = config or CameraConfig()
         self._reader: Optional[CameraReader] = None
-        self._metrics = SystemMetrics()
+        self._metrics = metrics or SystemMetrics()
         self._frame_queue: Optional[ThreadSafeQueue] = None
         self._error: Optional[str] = None
         # Serializes start/stop/set_device so only one reader owns capture
@@ -229,6 +276,8 @@ class CameraCapture:
                 target_fps=self._config.fps,
                 frame_queue=self._frame_queue,
                 metrics=self._metrics,
+                width=self._config.width,
+                height=self._config.height,
             )
             self._reader.start()
             self._error = None
@@ -280,6 +329,20 @@ class CameraCapture:
             return None
         return reader.peek_latest_frame()
 
+    def get_fresh_frame(
+        self, after_timestamp: float = 0.0, timeout: float = 1.0
+    ) -> Optional[CameraFrame]:
+        """Wait for a frame newer than ``after_timestamp`` (None on timeout).
+
+        Each consumer passes the timestamp of the frame it processed last and
+        always gets the newest one; frames are shared, not consumed.
+        """
+        reader = self._reader  # snapshot: a concurrent switch may clear it
+        if reader is None:
+            time.sleep(min(timeout, 0.05))
+            return None
+        return reader.wait_for_frame(after_timestamp, timeout)
+
     def get_available_cameras(self) -> List[CameraInfo]:
         """Get list of available cameras."""
         return list_camera_devices()
@@ -329,15 +392,23 @@ class CameraCapture:
 def create_camera_capture(
     device_index: int = 0,
     target_fps: int = 30,
+    width: int = 640,
+    height: int = 480,
+    metrics: Optional[SystemMetrics] = None,
 ) -> CameraCapture:
     """Factory function to create camera capture.
 
     Args:
         device_index: Camera device index
         target_fps: Target FPS
+        width: Requested frame width
+        height: Requested frame height
+        metrics: Shared system metrics
 
     Returns:
         Configured CameraCapture instance
     """
-    config = CameraConfig(device_index=device_index, fps=target_fps)
-    return CameraCapture(config)
+    config = CameraConfig(
+        device_index=device_index, fps=target_fps, width=width, height=height
+    )
+    return CameraCapture(config, metrics=metrics)

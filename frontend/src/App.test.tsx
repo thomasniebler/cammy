@@ -166,3 +166,19 @@ describe('identity enrollment', () => {
     expect(enrollButton().disabled).toBe(false) // enrolling flag reset
   })
 })
+
+describe('metrics', () => {
+  it('shows live speed numbers from /api/metrics', async () => {
+    handlers['GET /api/metrics'] = () => ({
+      body: {
+        fps: 29.9,
+        rates: { hand: 29.7 },
+        pipelines: { hand_end_to_end: { recent_latency_ms: 41.4 } },
+      },
+    })
+    render(<App />)
+    await waitFor(() => expect(screen.getByText('29.7')).toBeTruthy())
+    expect(screen.getByText('29.9')).toBeTruthy()
+    expect(screen.getByText('41 ms')).toBeTruthy()
+  })
+})
