@@ -1,5 +1,6 @@
 """Tests for mapping the camera onto monitors (Hyprland): region choice, runtime refresh, API."""
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -250,6 +251,69 @@ class TestMonitorEndpoints(unittest.TestCase):
         r = c.post("/api/monitor", json={"target": "nope"})
         self.assertEqual(r.status_code, 422)
         self.assertEqual(self.cfg.updates, [])
+
+class TestRealIpcRequest(unittest.TestCase):
+    """_request() / _dispatch() against a real unix socket (no mocked transport)."""
+
+    def _serve(self, replies, delay=0.0, close_early=False):
+        import os, socket, tempfile, threading, time as _t
+
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        path = os.path.join(d.name, ".socket.sock")
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(path)
+        srv.listen(1)
+        self.addCleanup(srv.close)
+        got = []
+
+        def run():
+            conn, _ = srv.accept()
+            with conn:
+                got.append(conn.recv(256).decode())
+                for r in replies:
+                    conn.sendall(r)
+                    _t.sleep(0.05)
+                if delay:
+                    _t.sleep(delay)  # silent but still connected: the client must time out
+
+        threading.Thread(target=run, daemon=True).start()
+        p = HyprlandPointer.__new__(HyprlandPointer)
+        p._sock_path = path
+        return p, got
+
+    def test_a_reply_in_fragments_is_read_completely(self):
+        p, got = self._serve([b'{"x": 10,', b' "y": 2', b'0}'])
+        self.assertEqual(json.loads(p._request("j/cursorpos")), {"x": 10, "y": 20})
+        self.assertEqual(got, ["j/cursorpos"])
+
+    def test_an_empty_reply_is_an_empty_string(self):
+        p, _ = self._serve([])
+        self.assertEqual(p._request("j/monitors"), "")
+
+    def test_a_silent_peer_times_out_instead_of_hanging(self):
+        import socket
+
+        p, _ = self._serve([b"partial"], delay=3.0)
+        with self.assertRaises(socket.timeout):
+            p._request("j/monitors")
+
+    def test_cursor_pos_survives_a_broken_reply(self):
+        p, _ = self._serve([b"not json"])
+        p.origin = (0, 0)
+        self.assertIsNone(p.cursor_pos())
+
+    def test_dispatch_reads_ok(self):
+        p, got = self._serve([b"ok"])
+        p.origin = (100, 50)
+        self.assertTrue(p.move_to(5, 6))
+        self.assertEqual(got, ["dispatch movecursor 105 56"])
+
+    def test_dispatch_rejects_an_error_reply(self):
+        p, _ = self._serve([b"invalid dispatcher"])
+        p.origin = (0, 0)
+        self.assertFalse(p.move_to(1, 1))
+
 
 
 if __name__ == "__main__":

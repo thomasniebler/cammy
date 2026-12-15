@@ -21,7 +21,7 @@ from cammy.action_executor import (
     create_action_executor,
 )
 from cammy.common import GestureType, DetectedHand
-from cammy.common.types import ActionType
+from cammy.common.types import ActionType, HandType
 import cammy.action_executor as _ae
 
 
@@ -601,3 +601,19 @@ class TestPointerDropout(unittest.TestCase):
         ex._last_pointing_time = time.monotonic() - 1.0
         ex.execute([])
         ex._mouse_control.reset_smoothing.assert_called_once()
+
+    def test_disabled_executor_never_coasts(self):
+        ex = self._executor()
+        ex._mouse_control.coast = unittest.mock.Mock()
+        ex._last_pointing_time = time.monotonic() - 0.1  # inside the grace period
+        ex._enabled = False
+        ex.execute([])
+        ex._mouse_control.coast.assert_not_called()
+        ex._mouse_control.reset_smoothing.assert_called_once()
+
+    def test_a_click_gesture_freezes_the_cursor_instead_of_coasting(self):
+        ex = self._executor()
+        ex._mouse_control.coast = unittest.mock.Mock()
+        ex._last_pointing_time = time.monotonic() - 0.05
+        ex.execute([DetectedHand(gesture=GestureType.OK_SIGN, gesture_confidence=1.0, hand_type=HandType.RIGHT)])
+        ex._mouse_control.coast.assert_not_called()
