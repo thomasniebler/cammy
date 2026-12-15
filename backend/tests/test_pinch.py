@@ -309,6 +309,27 @@ class TestPipelinePinch(unittest.TestCase):
         hands = pipeline(GestureType.FIST).process(None)
         self.assertEqual([h.gesture for h in hands], [GestureType.FIST])
 
+    def test_a_taught_neutral_pose_is_not_turned_into_a_pinch(self):
+        from cammy.common.metrics import SystemMetrics
+        from cammy.hand_pipeline import HandPipeline, GestureStabilizer
+
+        class Det:
+            def detect(self, frame):  # fingers touching: the tracker says pinch
+                return [{"landmarks": landmarks(pinch_gap=0.02), "hand_type": HandType.RIGHT, "confidence": 1.0}]
+
+        class Cls:
+            def classify(self, lm, ht):
+                return GestureType.NONE, 0.95  # the user taught this relaxed pose as "no gesture"
+
+        p = HandPipeline.__new__(HandPipeline)
+        p._detector, p._classifier = Det(), Cls()
+        p._stabilizer, p._pinch = GestureStabilizer(), PinchTracker()
+        p.learned = LearnedGestures(Path('/nonexistent/samples.json'))
+        p._max_hands, p._min_confidence = 2, 0.8
+        p._metrics = SystemMetrics()
+        for _ in range(4):
+            self.assertEqual(p.process(None), [])
+
     def test_raw_ok_sign_does_not_bypass_the_pinch_tracker(self):
         from cammy.common.metrics import SystemMetrics
         from cammy.hand_pipeline import HandPipeline, GestureStabilizer

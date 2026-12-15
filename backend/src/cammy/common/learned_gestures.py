@@ -139,11 +139,15 @@ class LearnedGestures:
         except ValueError:
             return False
 
-    def add_sample(self, gesture: str, landmarks: Sequence[Sequence[float]]) -> bool:
+    def add_sample(
+        self, gesture: str, landmarks: Sequence[Sequence[float]], only_if_capturing: bool = False
+    ) -> bool:
         feats = hand_features(landmarks)
         if feats is None or not self.is_valid_gesture(gesture):
             return False
         with self._lock:
+            if only_if_capturing and (self._capture is None or self._capture[0] != gesture):
+                return False  # the recording was cancelled (e.g. the gesture was cleared)
             self._samples.setdefault(gesture, []).append(feats)
             self._rebuild()
             self._save()
@@ -152,6 +156,8 @@ class LearnedGestures:
     def clear(self, gesture: str) -> None:
         with self._lock:
             self._samples.pop(gesture, None)
+            if self._capture is not None and self._capture[0] == gesture:
+                self._capture = None  # a running recording of it would just recreate the samples
             self._rebuild()
             self._save()
 
@@ -182,8 +188,10 @@ class LearnedGestures:
         if capture is None:
             return
         gesture, left = capture
-        if self.add_sample(gesture, landmarks):
+        if self.add_sample(gesture, landmarks, only_if_capturing=True):
             with self._lock:
+                if self._capture is None or self._capture[0] != gesture:
+                    return  # cleared or replaced meanwhile
                 left -= 1
                 self._capture = (gesture, left) if left > 0 else None
 
@@ -191,7 +199,8 @@ class LearnedGestures:
     def predict(self, landmarks: Sequence[Sequence[float]]) -> Optional[Tuple[GestureType, float]]:
         """The taught gesture the hand shape matches, or None (inactive / no match).
 
-        Returns (UNKNOWN, confidence) when it matches the neutral class.
+        Returns (NONE, confidence) when it matches the neutral class: an explicit \"this is no
+        gesture\", which (unlike UNKNOWN, an unrecognised pose) the pinch override must not replace.
         """
         state = self._state  # one consistent snapshot
         if state is None:
@@ -210,5 +219,5 @@ class LearnedGestures:
         best = max(votes, key=votes.get)
         share = votes[best] / sum(votes.values())
         confidence = 0.6 + 0.4 * share
-        gesture = GestureType.UNKNOWN if best == NEUTRAL else GestureType(best)
+        gesture = GestureType.NONE if best == NEUTRAL else GestureType(best)
         return thumb_direction(gesture, landmarks), float(confidence)
