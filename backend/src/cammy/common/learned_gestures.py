@@ -14,6 +14,7 @@ trained gestures the classifier is inactive and the rule-based one is used.
 
 CODEMAP:
 - hand_features(): landmarks -> normalised shape vector
+- thumb_direction(): thumbs up/down from the real thumb direction (features ignore rotation)
 - LearnedGestures: add/clear samples, predict(), capture bookkeeping
 """
 
@@ -53,6 +54,23 @@ def hand_features(landmarks: Sequence[Sequence[float]]) -> Optional[np.ndarray]:
     return (pts @ rot.T)[1:].reshape(-1)
 
 
+def thumb_direction(gesture: GestureType, landmarks: Sequence[Sequence[float]]) -> GestureType:
+    """Thumbs up or down by where the thumb really points in the image.
+
+    The shape features are rotation invariant, so a thumbs-up and a thumbs-down are the same
+    shape to them. Whichever of the two was taught, the thumb's direction (tip above or below
+    its base) tells them apart; a thumb that points sideways keeps the taught label.
+    """
+    if gesture not in (GestureType.THUMBS_UP, GestureType.THUMBS_DOWN):
+        return gesture
+    dx = landmarks[4][0] - landmarks[2][0]
+    dy = landmarks[4][1] - landmarks[2][1]  # image y grows downwards
+    length = float(np.hypot(dx, dy))
+    if length < 1e-6 or abs(dy) / length < 0.5:
+        return gesture
+    return GestureType.THUMBS_UP if dy < 0 else GestureType.THUMBS_DOWN
+
+
 class LearnedGestures:
     """User-taught gestures with a k-nearest-neighbour predictor."""
 
@@ -67,9 +85,9 @@ class LearnedGestures:
         self._min_samples = min_samples
         self._lock = threading.Lock()
         self._samples: Dict[str, List[np.ndarray]] = {}
-        self._matrix: Optional[np.ndarray] = None
-        self._labels: List[str] = []
-        self._reject = 1.0
+        # (matrix, labels, reject threshold) is published as ONE tuple: the hand thread
+        # predicts from a snapshot while the REST thread rebuilds it after clear/add
+        self._state: Optional[Tuple[np.ndarray, List[str], float]] = None
         self._capture: Optional[Tuple[str, int]] = None  # (gesture, frames left)
         self._load()
 
@@ -97,18 +115,19 @@ class LearnedGestures:
     def _rebuild(self) -> None:
         trained = {k: v for k, v in self._samples.items() if len(v) >= self._min_samples}
         if len(trained) < 2:
-            self._matrix, self._labels = None, []
+            self._state = None
             return
-        self._labels = [name for name, vs in trained.items() for _ in vs]
-        self._matrix = np.array([v for vs in trained.values() for v in vs])
+        labels = [name for name, vs in trained.items() for _ in vs]
+        matrix = np.array([v for vs in trained.values() for v in vs])
         # Reject threshold: shapes much farther from every example than the
         # examples are from each other are not any taught gesture
-        sample = self._matrix[:: max(1, len(self._matrix) // 200)]
-        d = np.linalg.norm(sample[:, None, :] - self._matrix[None, :, :], axis=2)
+        sample = matrix[:: max(1, len(matrix) // 200)]
+        d = np.linalg.norm(sample[:, None, :] - matrix[None, :, :], axis=2)
         d[d < 1e-9] = np.inf  # a sample is not its own neighbour
         nearest = np.min(d, axis=1)
         nearest = nearest[np.isfinite(nearest)]
-        self._reject = max(0.6, 3.0 * float(np.median(nearest))) if len(nearest) else 1.0
+        reject = max(0.6, 3.0 * float(np.median(nearest))) if len(nearest) else 1.0
+        self._state = (matrix, labels, reject)
 
     # ── Samples ────────────────────────────────────────────────────────────
     @staticmethod
@@ -142,7 +161,7 @@ class LearnedGestures:
 
     @property
     def active(self) -> bool:
-        return self._matrix is not None
+        return self._state is not None
 
     # ── Capture (frames fed by the hand pipeline) ───────────────────────────
     def start_capture(self, gesture: str, frames: int = 40) -> bool:
@@ -174,9 +193,10 @@ class LearnedGestures:
 
         Returns (UNKNOWN, confidence) when it matches the neutral class.
         """
-        matrix, labels, reject = self._matrix, self._labels, self._reject  # snapshot
-        if matrix is None:
+        state = self._state  # one consistent snapshot
+        if state is None:
             return None
+        matrix, labels, reject = state
         feats = hand_features(landmarks)
         if feats is None:
             return None
@@ -190,4 +210,5 @@ class LearnedGestures:
         best = max(votes, key=votes.get)
         share = votes[best] / sum(votes.values())
         confidence = 0.6 + 0.4 * share
-        return (GestureType.UNKNOWN if best == NEUTRAL else GestureType(best)), float(confidence)
+        gesture = GestureType.UNKNOWN if best == NEUTRAL else GestureType(best)
+        return thumb_direction(gesture, landmarks), float(confidence)

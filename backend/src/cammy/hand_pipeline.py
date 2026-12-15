@@ -479,9 +479,11 @@ class HandPipeline:
             pinching = self._pinch.update(key, landmarks)
             if pinching and raw_gesture in PINCH_OVERRIDABLE:
                 gesture, gesture_conf = GestureType.OK_SIGN, max(gesture_conf, 0.8)
-            elif gesture == GestureType.OK_SIGN and raw_gesture != GestureType.OK_SIGN:
-                # Pinch over: do not hold the OK label through the debounce
-                gesture = raw_gesture
+            elif not pinching and GestureType.OK_SIGN in (gesture, raw_gesture):
+                # The tracker (with hysteresis) decides what a pinch is: the raw OK label, which
+                # uses a fixed distance, must not start or prolong a press on its own. Pinch
+                # over: do not hold the OK label through the debounce either.
+                gesture = raw_gesture if raw_gesture != GestureType.OK_SIGN else GestureType.UNKNOWN
             if gesture != raw_gesture:
                 # Holding the previous gesture through a noisy frame: its
                 # confidence is the old one's, not this frame's.

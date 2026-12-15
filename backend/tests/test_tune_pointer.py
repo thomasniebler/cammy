@@ -83,6 +83,16 @@ class TestScoring(unittest.TestCase):
 
 
 class TestCli(unittest.TestCase):
+    def test_a_motionless_recording_has_zero_baseline_cost(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "still.csv"
+            f.write_text("\n".join(f"{i / 30},0.5,0.5" for i in range(150)))
+            with mock.patch("sys.stdout") as out:
+                self.assertEqual(tp.main([str(f), "--trials", "0"]), 0)
+            printed = "".join(c.args[0] for c in out.write.call_args_list)
+        self.assertIn("already perfect", printed)
+
+
     def test_too_little_data_is_reported(self):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "r.csv"
