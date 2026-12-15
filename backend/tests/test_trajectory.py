@@ -120,3 +120,21 @@ class TestSessionRecorder(unittest.TestCase):
             self.assertTrue(Path(f"{d}/run.mp4").exists())
 
 
+
+
+class TestRecorderReusedPath(unittest.TestCase):
+    def test_restarting_on_the_same_path_replaces_the_csv_with_the_video(self):
+        import tempfile
+        import numpy as np
+        from cammy.common.recorder import SessionRecorder
+
+        with tempfile.TemporaryDirectory() as d:
+            img = np.zeros((48, 64, 3), np.uint8)
+            for _ in range(2):
+                rec = SessionRecorder(f"{d}/run.csv", fps=10.0, max_seconds=2.0)
+                for i in range(5):
+                    rec.write_frame(img, i / 10, "pointing", (0.5, 0.5))
+                rec.close()
+            rows = Path(f"{d}/run.frames.csv").read_text().strip().splitlines()
+            self.assertEqual(len(rows), 6)  # one header, frames 0-4 of the last session only
+            self.assertEqual([r.split(",")[0] for r in rows[1:]], ["0", "1", "2", "3", "4"])

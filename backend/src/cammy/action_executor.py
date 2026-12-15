@@ -768,7 +768,9 @@ class ActionExecutor:
         """
         if not self._enabled or not hands:
             # Reset mouse smoothing when no hands are visible
-            if self._mouse_enabled:
+            if not self._enabled:
+                self._mouse_control.reset_smoothing()  # disabled: no cursor output, not even coasting
+            elif self._mouse_enabled:
                 self._pointer_lost()
             return []
 
@@ -776,7 +778,10 @@ class ActionExecutor:
 
         # Reset smoothing when no hand is pointing this frame
         if self._mouse_enabled and not any(h.gesture == GestureType.POINTING for h in hands):
-            self._pointer_lost()
+            if any(h.gesture == GestureType.OK_SIGN for h in hands):
+                pass  # a click is requested: hold the cursor where it is, do not glide away from the target
+            else:
+                self._pointer_lost()
 
         for hand in hands:
             gesture = hand.gesture
