@@ -221,6 +221,18 @@ class CammyApp:
             if spare > 0:
                 time.sleep(spare)
 
+    def _idle_tick(self) -> None:
+        """No frame arrived (camera stalled or gone): let the executor run its loss handling.
+
+        A pinch whose hand is not seen for 0.3 s releases the mouse button; that timeout is only
+        checked in execute(), so without frames a held button would stay down indefinitely.
+        """
+        if self._action_executor and self._config.action.enabled:
+            try:
+                self._action_executor.execute([])
+            except Exception as e:
+                logger.warning(f"Idle tick failed: {e}")
+
     def _hand_processing_loop(self) -> None:
         """Process frames for hand gesture detection."""
         logger.info("Hand processing thread started")
@@ -228,12 +240,14 @@ class CammyApp:
 
         while self._running:
             if not self._camera or not self._camera.is_running():
+                self._idle_tick()
                 time.sleep(0.1)
                 continue
 
             # Always the newest frame: never work through a backlog
             frame = self._camera.get_fresh_frame(last_timestamp, timeout=1.0)
             if frame is None:
+                self._idle_tick()
                 continue
             last_timestamp = frame.timestamp
 

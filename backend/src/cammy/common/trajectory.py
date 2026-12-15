@@ -93,12 +93,13 @@ class FingerTracker:
         self._still_speed = still_speed
         self._gate_dist = gate_dist
         self._gate_frames = gate_frames
+        self._max_step = 0.15  # largest believable move between two frames (frame widths)
         self._coast_decay_s = coast_decay_s
         self._axes: Optional[Tuple[_Axis, _Axis]] = None
         self._last_t: Optional[float] = None
         self._last_meas_t = 0.0
         self._outliers = 0
-        self._last_outlier: Optional[Tuple[float, float]] = None
+        self._last_outlier: Optional[Tuple[float, float, float]] = None  # x, y, t
 
     @property
     def active(self) -> bool:
@@ -166,14 +167,26 @@ class FingerTracker:
         gap = t - self._last_meas_t  # longer since the last real measurement
         gate = self._gate_dist + 2.0 * self.speed * gap
         if math.hypot(x - ax.pos, y - ay.pos) > gate:
-            # Is the outlier at about the place of the previous one? Then the
-            # finger really went there.
+            # Does the outlier belong to the previous one? Then the finger really went
+            # there: either it is still about at the same place, or it keeps moving the
+            # same way (a fast sweep is farther than the gate from the frozen track on
+            # every frame, but each step continues the last one).
             prev = self._last_outlier
-            near_prev = prev is not None and math.hypot(x - prev[0], y - prev[1]) < self._gate_dist
-            self._outliers = self._outliers + 1 if near_prev else 1
-            self._last_outlier = (x, y)
+            consistent = False
+            if prev is not None:
+                step = math.hypot(x - prev[0], y - prev[1])
+                away = (prev[0] - ax.pos, prev[1] - ay.pos)
+                forward = (x - prev[0]) * away[0] + (y - prev[1]) * away[1] > 0
+                consistent = step < self._gate_dist or (forward and step < self._max_step)
+            self._outliers = self._outliers + 1 if consistent else 1
+            self._last_outlier = (x, y, t)
             if self._outliers >= self._gate_frames:
                 self._start(x, y, t)
+                if prev is not None and t > prev[2]:
+                    # keep the speed the finger had, so the gate opens up for the next steps
+                    dt = t - prev[2]
+                    self._axes[0].vel = (x - prev[0]) / dt
+                    self._axes[1].vel = (y - prev[1]) / dt
                 return x, y
             return ax.pos, ay.pos  # ignore it: keep the prediction
         self._outliers = 0
