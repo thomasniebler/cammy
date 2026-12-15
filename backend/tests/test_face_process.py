@@ -82,6 +82,23 @@ class TestFaceProcess(unittest.TestCase):
         self.assertEqual(fp.process(np.zeros((8, 8, 3), np.uint8)), [])
         self.assertFalse(fp.enroll_identity("x", np.zeros((8, 8, 3), np.uint8)))
 
+    def test_a_child_that_never_finishes_starting_is_replaced(self):
+        fp = self.spawn(factory="tests.face_stub:make_hanging_start", startup_timeout_s=0.5)
+        frame = np.zeros((8, 8, 3), np.uint8)
+        first = fp._proc
+        self.assertEqual(fp.process(frame), [])  # startup timed out
+        time.sleep(0.2)
+        self.assertFalse(first.is_alive())  # the stuck child was killed, not left waiting
+        self.assertIsNone(fp._proc)
+
+    def test_deleted_identities_disappear_from_the_parent_store(self):
+        fp = self.spawn()
+        store_dir = fp.identity_store.storage_dir
+        (store_dir / "bob.json").write_text('{"name": "bob"}')
+        self.assertIn("bob", fp.identity_store.list_identities())
+        (store_dir / "bob.json").unlink()  # deleted by the child
+        self.assertNotIn("bob", fp.identity_store.list_identities())
+
     def test_close_stops_the_child_and_later_calls_are_harmless(self):
         fp = make(self.dir.name)
         fp.process(np.zeros((8, 8, 3), np.uint8))

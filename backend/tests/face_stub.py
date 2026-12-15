@@ -43,3 +43,8 @@ def make(**kwargs):
 
 def make_broken(**kwargs):
     raise RuntimeError("models missing")
+
+
+def make_hanging_start(**kwargs):
+    """A pipeline whose models never finish loading."""
+    time.sleep(3600)

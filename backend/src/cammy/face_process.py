@@ -29,7 +29,7 @@ import numpy as np
 
 from .common.logging import setup_logger
 from .common.types import DetectedFace
-from .face_pipeline import IdentityStore
+from .common.identity_store import IdentityStore
 
 logger = setup_logger(__name__)
 
@@ -98,7 +98,7 @@ class _ReloadingIdentityStore(IdentityStore):
     """Read side of the identity store: the child writes, so re-read the files."""
 
     def list_identities(self) -> List[str]:
-        self._load_all()
+        self.reload()
         return super().list_identities()
 
 
@@ -163,7 +163,8 @@ class FaceProcess:
             self._start()
         if getattr(self, "_ready", None) is not self._conn:
             if not self._conn.poll(self._startup_timeout):
-                logger.error("Face process did not become ready in time")
+                logger.error("Face process did not become ready in time: replacing it")
+                self._kill()  # so the (rate limited) restart logic can start a fresh one
                 return False
             try:
                 kind, value = self._conn.recv()

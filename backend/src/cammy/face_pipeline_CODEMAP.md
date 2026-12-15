@@ -131,3 +131,9 @@ print(pipeline.get_identities())
 - To add alignment: Use MTCNN for face landmarks alignment
 - To improve recognition: Store multiple embeddings per identity, use averaging
 - To add liveness detection: Add blink/dot tracking to prevent spoofing
+
+## Running in a child process
+
+By default the pipeline does not run in the app's process: `face_process.py` hosts it in a
+low-priority child and exposes the same API through `FaceProcess` (see `face_process_CODEMAP.md`).
+`IdentityStore` now lives in `common/identity_store.py` (still importable from this module).
