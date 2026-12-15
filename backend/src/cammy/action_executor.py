@@ -687,6 +687,11 @@ class MouseControlAction:
         self._tracker.update(1.0 - norm_x, norm_y, now)
         return self._move_to_track(now)
 
+    def tracked_position(self) -> Optional[Tuple[float, float]]:
+        """The tracked fingertip in camera coordinates (None if not tracking)."""
+        pos = self._tracker.position
+        return None if pos is None else (1.0 - pos[0], pos[1])
+
     def coast(self, timestamp: Optional[float] = None) -> ActionResult:
         """The finger was not seen this frame: carry on along its trajectory."""
         if not self._tracker.active:
@@ -1015,6 +1020,7 @@ class ActionExecutor:
             self._pointer_lost()
 
         scrolled = False
+        pointer_hand = self._select_pointer_hand(hands) if pointer_active else None
         for hand in hands:
             gesture = hand.gesture
             if gesture == GestureType.UNKNOWN or gesture == GestureType.NONE:
@@ -1033,6 +1039,15 @@ class ActionExecutor:
                 self._mouse_enabled
                 and not pointer_active
                 and gesture in (GestureType.POINTING, GestureType.OK_SIGN)
+            ):
+                continue
+
+            # One hand drives the pointer: a second pointing/pinching hand would
+            # make the cursor jump between the two fingertips every frame
+            if (
+                self._mouse_enabled
+                and gesture in (GestureType.POINTING, GestureType.OK_SIGN)
+                and hand is not pointer_hand
             ):
                 continue
 
@@ -1254,6 +1269,30 @@ class ActionExecutor:
             cooldown_ms=0,
         )
         return [action]
+
+    def _select_pointer_hand(self, hands: List[DetectedHand]) -> Optional[DetectedHand]:
+        """The one hand that moves the cursor this frame.
+
+        Of the hands pointing or pinching, the one closest to where the pointer
+        was last tracked (the hand keeps its identity from frame to frame);
+        with no track yet, the most confident one.
+        """
+        candidates = [
+            h for h in hands
+            if h.gesture in (GestureType.POINTING, GestureType.OK_SIGN)
+            and h.landmarks and len(h.landmarks) > 8
+        ]
+        if not candidates:
+            return None
+        if len(candidates) == 1:
+            return candidates[0]
+        tracked = self._mouse_control.tracked_position()
+        if tracked is None:
+            return max(candidates, key=lambda h: h.gesture_confidence)
+        return min(
+            candidates,
+            key=lambda h: math.hypot(h.landmarks[8][0] - tracked[0], h.landmarks[8][1] - tracked[1]),
+        )
 
     def _scroll(self, hand: DetectedHand) -> None:
         if not hand.landmarks or len(hand.landmarks) < 13:
