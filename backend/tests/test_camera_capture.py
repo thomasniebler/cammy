@@ -192,6 +192,14 @@ class TestFrameratePolicy(unittest.TestCase):
         self.assertFalse(result)
         cl.assert_called_once()
 
+    def test_without_fcntl_the_policy_is_skipped(self):
+        from unittest import mock
+        from cammy import camera_capture as cc
+
+        with mock.patch.object(cc, "fcntl", None), mock.patch.object(cc.os, "open") as op:
+            self.assertFalse(cc.apply_framerate_policy(0, True))
+        op.assert_not_called()  # Windows: the module imports, the policy just does nothing
+
     def test_missing_device_returns_false(self):
         from unittest import mock
         from cammy import camera_capture as cc
