@@ -19,10 +19,11 @@ import threading
 import os
 import time
 from pathlib import Path
-from typing import Optional, List
+from typing import Any, Optional, List
 
 from .camera_capture import CameraCapture, create_camera_capture
 from .face_pipeline import FacePipeline, create_face_pipeline
+from .face_process import FaceProcess
 from .hand_pipeline import HandPipeline, create_hand_pipeline
 from .action_executor import ActionExecutor, create_action_executor
 from .server import CammyServer, create_server
@@ -54,7 +55,7 @@ class CammyApp:
         self._metrics = SystemMetrics()
 
         self._camera: Optional[CameraCapture] = None
-        self._face_pipeline: Optional[FacePipeline] = None
+        self._face_pipeline: Optional[Any] = None  # FacePipeline or FaceProcess
         self._hand_pipeline: Optional[HandPipeline] = None
         self._action_executor: Optional[ActionExecutor] = None
         self._server: Optional[CammyServer] = None
@@ -113,11 +114,20 @@ class CammyApp:
         self._commands_manager = CommandsManager()
 
         # Initialize pipelines
-        self._face_pipeline = create_face_pipeline(
-            threshold=self._config.detection.face_similarity_threshold,
-            max_faces=self._config.detection.max_faces,
-            metrics=self._metrics,
-        )
+        perf = self._config.performance
+        if perf.face_process:
+            self._face_pipeline = FaceProcess(
+                threshold=self._config.detection.face_similarity_threshold,
+                max_faces=self._config.detection.max_faces,
+                nice=perf.face_nice,
+                threads=perf.face_threads,
+            )
+        else:
+            self._face_pipeline = create_face_pipeline(
+                threshold=self._config.detection.face_similarity_threshold,
+                max_faces=self._config.detection.max_faces,
+                metrics=self._metrics,
+            )
 
         self._hand_pipeline = create_hand_pipeline(
             max_hands=self._config.detection.max_hands,
@@ -215,6 +225,9 @@ class CammyApp:
             # Process frame
             faces = self._face_pipeline.process(frame.frame)
             self._metrics.record_rate("face")
+            latency = getattr(self._face_pipeline, "last_latency_ms", 0.0)
+            if latency:  # measured in the child process
+                self._metrics.record_pipeline_latency("face_recognition", latency)
 
             # Broadcast to server
             if self._server and self._server.is_running:

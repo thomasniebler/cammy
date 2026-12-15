@@ -1,0 +1,95 @@
+"""Tests for FaceProcess (face recognition in a child process), with a stub pipeline."""
+
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE.parent / "src"))
+sys.path.insert(0, str(HERE.parent))  # so the child can import tests.face_stub
+
+from cammy.face_process import FaceProcess
+
+STUB = "tests.face_stub:make"
+
+
+def make(tmp, **kw):
+    kw.setdefault("factory", STUB)
+    kw.setdefault("factory_kwargs", {})
+    kw.setdefault("nice", 0)
+    kw.setdefault("threads", 0)
+    kw.setdefault("startup_timeout_s", 60.0)
+    return FaceProcess(storage_dir=Path(tmp) / "ids", **kw)
+
+
+class TestFaceProcess(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+
+    def spawn(self, **kw):
+        fp = make(self.dir.name, **kw)
+        self.addCleanup(fp.close)
+        return fp
+
+    def test_process_runs_in_another_process(self):
+        fp = self.spawn()
+        faces = fp.process(np.full((8, 8, 3), 51, np.uint8))
+        self.assertEqual(len(faces), 1)
+        self.assertNotEqual(faces[0].identity, f"pid{os.getpid()}")
+        self.assertAlmostEqual(faces[0].confidence, 0.2, places=2)
+        self.assertGreaterEqual(fp.last_latency_ms, 0.0)
+        self.assertTrue(fp.is_running)
+
+    def test_enroll_and_remove_are_forwarded(self):
+        fp = self.spawn()
+        frame = np.zeros((8, 8, 3), np.uint8)
+        self.assertTrue(fp.enroll_identity("alice", frame, metadata={"a": 1}))
+        self.assertFalse(fp.enroll_identity("nobody", frame))
+        self.assertTrue(fp.remove_identity("alice"))
+        self.assertFalse(fp.remove_identity("alice"))
+
+    def test_identity_store_reflects_files_written_by_the_child(self):
+        fp = self.spawn()
+        self.assertEqual(fp.identity_store.list_identities(), [])
+        store_dir = fp.identity_store.storage_dir
+        (store_dir / "bob.json").write_text('{"name": "bob", "embedding": [0.1, 0.2]}')
+        self.assertIn("bob", fp.identity_store.list_identities())
+        self.assertIn("bob", fp.get_identities())
+
+    def test_a_crashed_child_is_restarted(self):
+        fp = self.spawn(factory_kwargs={"crash_after": 1})
+        frame = np.zeros((8, 8, 3), np.uint8)
+        self.assertEqual(len(fp.process(frame)), 1)
+        self.assertEqual(fp.process(frame), [])  # the child dies on this one
+        fp._last_start -= 10  # allow the restart now
+        self.assertEqual(len(fp.process(frame)), 1)  # a fresh child answers
+
+    def test_a_hung_child_times_out_and_is_replaced(self):
+        fp = self.spawn(factory_kwargs={"delay": 30.0}, request_timeout_s=0.5)
+        started = time.monotonic()
+        self.assertEqual(fp.process(np.zeros((8, 8, 3), np.uint8)), [])
+        self.assertLess(time.monotonic() - started, 5.0)
+        self.assertFalse(fp.is_running)
+
+    def test_a_pipeline_that_fails_to_start_returns_nothing(self):
+        fp = self.spawn(factory="tests.face_stub:make_broken")
+        self.assertEqual(fp.process(np.zeros((8, 8, 3), np.uint8)), [])
+        self.assertFalse(fp.enroll_identity("x", np.zeros((8, 8, 3), np.uint8)))
+
+    def test_close_stops_the_child_and_later_calls_are_harmless(self):
+        fp = make(self.dir.name)
+        fp.process(np.zeros((8, 8, 3), np.uint8))
+        proc = fp._proc
+        fp.close()
+        self.assertFalse(proc.is_alive())
+        self.assertEqual(fp.process(np.zeros((8, 8, 3), np.uint8)), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
