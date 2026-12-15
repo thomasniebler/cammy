@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useWebSocket } from './hooks/useWebSocket'
+import TeachGestures from './TeachGestures'
 import {
   applyPointerDebug,
   describeStatus,
@@ -777,6 +778,8 @@ function App() {
 
           {/* ── Sidebar ── */}
           <div className="sidebar">
+
+            <TeachGestures />
 
             {/* Last Action */}
             <div className="card">

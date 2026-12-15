@@ -31,6 +31,7 @@ src/cammy/hand_pipeline.py
 | `HandPipeline` | Combined detection + classification |
 | `HandDetector` | Detect hands and landmarks |
 | `GestureClassifier` | Classify gestures from landmarks |
+| `LearnedGestures` (`common/learned_gestures.py`) | User-taught gestures: kNN on a position/scale/rotation-free hand shape, stored in gesture_samples.json; preferred over the rules when two gestures are taught |
 | `PinchTracker` (`common/pinch.py`) | Thumb-index pinch from landmarks with hysteresis; the pipeline reports a pinch as OK_SIGN |
 | `GestureStabilizer` | Debounce per-frame gesture labels (needs 3 consecutive frames to switch; keeps state through short hand loss) |
 

@@ -17,6 +17,7 @@ from cammy.common.types import (
 from cammy.face_pipeline import IdentityStore
 from cammy.hand_pipeline import HandPipeline, GestureStabilizer
 from cammy.common.pinch import PinchTracker
+from cammy.common.learned_gestures import LearnedGestures
 
 try:
     from fastapi.testclient import TestClient
@@ -279,6 +280,7 @@ class TestMouseGestureThreshold(unittest.TestCase):
         p._detector, p._classifier = Det(), Cls()
         p._stabilizer = GestureStabilizer()
         p._pinch = PinchTracker()
+        p.learned = LearnedGestures(Path('/nonexistent/samples.json'))
         p._max_hands, p._min_confidence = 2, 0.80  # the default config value
         p._metrics = SystemMetrics()
         return p

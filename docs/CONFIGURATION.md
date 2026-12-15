@@ -76,6 +76,17 @@ Speed-related settings:
   samples the outlier gate ignored (red crosses), plus a status line with the
   finger speed. The backend sends `pointer_debug` messages over the WebSocket
   while the pointer is in use.
+- **Teach gestures** (UI, "Teach gestures" card): the built-in rules misread some
+  hands (a finger pointing at the camera, a tilted hand). Pick a gesture, hold it in
+  front of the camera, press *Record 2 s* and move the hand a little; do this for
+  at least two gestures (>= 10 frames each) and cammy classifies by comparing the
+  hand shape with *your* examples (k nearest neighbours on a shape that ignores
+  position, size and rotation in the image). Shapes unlike anything taught fall
+  back to the built-in rules. Teach "No gesture (relaxed hand)" so a resting hand
+  does not get forced into a gesture. Examples are stored in
+  `~/.config/cammy/gesture_samples.json`; the REST API is
+  `GET /api/gestures/samples`, `POST /api/gestures/samples/{gesture}/capture?frames=40`
+  and `DELETE /api/gestures/samples/{gesture}`.
 - `CAMMY_POINTER_LOG=/path/file.csv` (environment variable): record the raw
   fingertip stream (`t,x,y`; empty x/y = finger not seen) for offline tuning.
   With `CAMMY_RECORD_VIDEO=1` as well, the camera frames are saved next to it
