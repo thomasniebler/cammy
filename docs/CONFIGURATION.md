@@ -40,7 +40,8 @@ Configuration is stored at: `~/.config/cammy/config.json`
     "width": 640,
     "height": 480,
     "fps": 30,
-    "auto_exposure": true
+    "auto_exposure": true,
+    "keep_framerate": true
   }
 }
 ```
@@ -49,6 +50,23 @@ Speed-related settings:
 
 - `camera.fps`, `camera.width`, `camera.height` set the capture mode. Hand tracking
   runs on every captured frame, so `camera.fps` is the tracking rate.
+- `camera.keep_framerate` (default `true`): with auto exposure, webcams drop from
+  30 to 10 fps in dim light. This keeps the frame rate and gives a darker image
+  instead (Linux/V4L2 only; the camera remembers the setting). Set it to `false`
+  to get the camera's own behaviour back. Good light on your hands beats both.
+- `action.pointer_margin` (default `0.12`): border of the camera frame the finger
+  pointer ignores on each side. The hand is tracked badly at the frame edge, so the
+  screen edges are reached from inside the frame. `0` uses the whole frame.
+- `action.pointer_lookahead_ms` (default `20`): the cursor is placed this far ahead of
+  the tracked fingertip, cancelling camera-to-cursor delay. `0` = off; above ~40 ms
+  the cursor gets jittery. The fingertip goes through a Kalman tracker
+  (`common/trajectory.py`) that ignores single glitch frames and keeps gliding
+  along the finger's path for up to 0.3 s when the hand is lost.
+- `CAMMY_POINTER_LOG=/path/file.csv` (environment variable): record the raw
+  fingertip stream (`t,x,y`; empty x/y = finger not seen) for offline tuning.
+  With `CAMMY_RECORD_VIDEO=1` as well, the camera frames are saved next to it
+  (`run.mp4` and `run.frames.csv` with gesture and fingertip per frame, same
+  clock). The video shows your face and room: only enable it when you want it.
 - `performance.face_fps` caps face recognition (default 5 per second, `0` = every
   frame) so it does not take CPU away from hand tracking.
 - Live numbers: `curl http://localhost:50800/api/metrics` (`hand_end_to_end` is the

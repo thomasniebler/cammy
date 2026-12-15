@@ -26,6 +26,7 @@ src/cammy/camera_capture.py
 |----------|-------------|--------|
 | `get_available_cameras()` | Discover available camera devices | `List[CameraInfo]` |
 | `list_camera_devices()` | List capture-capable cameras (Linux: reads `/sys/class/video4linux`, no device opened; falls back to `get_available_cameras()`) | `List[CameraInfo]` |
+| `apply_framerate_policy(device_index, keep_framerate)` | Set V4L2 `exposure_dynamic_framerate` via ioctl so auto exposure cannot lower the fps (Linux only) | `bool` |
 | `create_camera_capture(device_index, target_fps)` | Factory to create CameraCapture | `CameraCapture` |
 
 ### Classes

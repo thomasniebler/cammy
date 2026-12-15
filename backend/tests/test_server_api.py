@@ -15,7 +15,7 @@ from cammy.common.types import (
     is_valid_identity_name,
 )
 from cammy.face_pipeline import IdentityStore
-from cammy.hand_pipeline import HandPipeline
+from cammy.hand_pipeline import HandPipeline, GestureStabilizer
 
 try:
     from fastapi.testclient import TestClient
@@ -276,6 +276,7 @@ class TestMouseGestureThreshold(unittest.TestCase):
 
         p = HandPipeline.__new__(HandPipeline)
         p._detector, p._classifier = Det(), Cls()
+        p._stabilizer = GestureStabilizer()
         p._max_hands, p._min_confidence = 2, 0.80  # the default config value
         p._metrics = SystemMetrics()
         return p
