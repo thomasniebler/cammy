@@ -429,6 +429,9 @@ class HyprlandPointer:
         self.target = target or "focused"
         self.monitors: List[Dict[str, Any]] = []
         self.region_generation = 0  # bumped whenever the mapped screen area changes
+        # Held while the region changes and while a cursor position is computed from it and sent:
+        # a monitor change from an API thread can then never land between the two
+        self.region_lock = threading.RLock()
         self._last_refresh = time.monotonic()
         self._sock_path: Optional[str] = None
         self._ydotool: Optional[str] = None
@@ -512,10 +515,11 @@ class HyprlandPointer:
             for m in monitors
         ]
         label, origin, size = self.choose_region(monitors, self.target)
-        changed = (label, origin, size) != (getattr(self, "monitor", None), self.origin, self.size)
-        self.monitor, self.origin, self.size = label, origin, size
-        if changed:
-            self.region_generation += 1  # lets every consumer notice, whoever triggered the refresh
+        with self.region_lock:
+            changed = (label, origin, size) != (getattr(self, "monitor", None), self.origin, self.size)
+            self.monitor, self.origin, self.size = label, origin, size
+            if changed:
+                self.region_generation += 1  # lets every consumer notice, whoever triggered the refresh
         return changed
 
     # Monitors are re-read at most this often (hotplug, layout changes, focus)
@@ -867,7 +871,18 @@ class MouseControlAction:
     # Time constant of the offset fade after a drag ends
     OFFSET_FADE_S = 0.25
 
+    def _region_guard(self):
+        """Keeps the mapped region fixed while a position is computed and sent."""
+        import contextlib
+
+        lock = getattr(self._hypr, "region_lock", None) if self._hypr else None
+        return lock if lock is not None else contextlib.nullcontext()
+
     def _move_to_track(self, now: Optional[float] = None) -> ActionResult:
+        with self._region_guard():
+            return self._move_to_track_locked(now)
+
+    def _move_to_track_locked(self, now: Optional[float] = None) -> ActionResult:
         if not self._pyautogui and not self._hypr:
             return ActionResult.SKIP
         target = self._tracker.predicted(self._lookahead_s)

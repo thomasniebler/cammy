@@ -57,6 +57,7 @@ def pointer(monitors, target="focused"):
     p.target = target
     p.monitors = []
     p.region_generation = 0
+    p.region_lock = __import__("threading").RLock()
     p.origin, p.size, p.monitor = (0, 0), (0, 0), None
     p._last_refresh = 0.0
     p._current = monitors
@@ -124,6 +125,10 @@ class FakeHypr:
     @property
     def region_generation(self):
         return self._p.region_generation
+
+    @property
+    def region_lock(self):
+        return self._p.region_lock
 
     def refresh(self, now, force=False):
         self.refreshes.append(force)
@@ -199,6 +204,42 @@ class TestMouseControlMonitors(unittest.TestCase):
         self.assertEqual(mc._offset, (0.0, 0.0))
         self.assertEqual(mc._press_pos, (0.0, 0.0))
         self.assertEqual(mc._press_time, 0.0)
+
+    def test_a_monitor_change_waits_for_the_move_in_flight(self):
+        import threading
+
+        mc = mouse_with([LAPTOP, EXTERNAL], "all")  # 3840 x 1440 area
+        mc._pyautogui = None
+        mc._relative = False
+        mc._tracker = type("T", (), {"predicted": lambda s, la: (0.0, 0.5)})()  # x = left edge of 'all'
+        mc._lookahead_s = 0.0
+        mc._margin = 0.0
+        mc._offset, mc._offset_time, mc.button_down, mc._press_time = (0.0, 0.0), 0.0, False, 0.0
+        mc._cursor = None
+        mc._get_screen_size = lambda: mc._hypr.size
+        mc._to_active = lambda v: v
+        inside, release = threading.Event(), threading.Event()
+        sent = []
+        original = mc._hypr.move_to
+
+        def slow_move_to(x, y):
+            sent.append((x + mc._hypr.origin[0], y))  # the origin as dispatch reads it
+            inside.set()
+            release.wait(2.0)
+            return original(x, y)
+
+        mc._hypr.move_to = slow_move_to
+        mover = threading.Thread(target=mc._move_to_track, args=(1.0,))
+        mover.start()
+        inside.wait(2.0)
+        switcher = threading.Thread(target=mc.set_monitor, args=("DP-1",))
+        switcher.start()  # the API thread switching to the single 1920-wide monitor
+        switcher.join(0.3)
+        self.assertTrue(switcher.is_alive(), "the region changed in the middle of a move")
+        release.set()
+        mover.join(2.0)
+        switcher.join(2.0)
+        self.assertEqual(mc._hypr.monitor, "DP-1")  # the switch happens right after the move
 
     def test_no_change_keeps_the_cursor_state(self):
         mc = mouse_with([LAPTOP, EXTERNAL])
