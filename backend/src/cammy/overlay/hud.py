@@ -29,6 +29,8 @@ from gi.repository import GLib, Gdk, Gtk, GtkLayerShell  # noqa: E402
 
 import cairo  # noqa: E402
 
+from linebuffer import LineBuffer  # noqa: E402  (next to this script)
+
 WIDTH, HEIGHT = 230, 56
 RELEASED_FLASH_MS = 1200
 
@@ -165,21 +167,21 @@ def main() -> int:
 
     hud = Hud(args.position)
 
+    lines = LineBuffer(sys.stdin.fileno())
+
     def on_stdin(fd, condition):
-        if condition & GLib.IOCondition.HUP and not condition & GLib.IOCondition.IN:
+        # Apply every message that has arrived (a watch fires once per readiness, not per line)
+        for line in lines.read_lines():
+            try:
+                hud.apply(json.loads(line))
+            except ValueError:
+                pass
+        if lines.eof:  # the backend is gone
             Gtk.main_quit()
             return False
-        line = fd.readline()
-        if not line:  # EOF: the backend is gone
-            Gtk.main_quit()
-            return False
-        try:
-            hud.apply(json.loads(line))
-        except ValueError:
-            pass
         return True
 
-    GLib.io_add_watch(sys.stdin, GLib.IO_IN | GLib.IO_HUP, on_stdin)
+    GLib.io_add_watch(sys.stdin.fileno(), GLib.IO_IN | GLib.IO_HUP, on_stdin)
     Gtk.main()
     return 0
 

@@ -155,6 +155,30 @@ class TestStopBackend(unittest.TestCase):
             self.assertEqual(ctl.stop_backend(), "no running backend found")
 
 
+class TestBackendPattern(unittest.TestCase):
+    """The pattern pgrep -f gets must find every way of starting the backend."""
+
+    def matches(self, cmdline):
+        import re
+
+        return re.search(ctl.BACKEND_PATTERN, cmdline) is not None
+
+    def test_module_launches(self):
+        self.assertTrue(self.matches("/x/.venv/bin/python -m cammy.main"))
+        self.assertTrue(self.matches("/x/.venv/bin/python3.12 -m cammy.main"))
+        self.assertTrue(self.matches("/usr/bin/python3 -u -m cammy.main"))
+
+    def test_console_script_launches(self):
+        self.assertTrue(self.matches("/x/.venv/bin/python3 /x/.venv/bin/cammy"))
+        self.assertTrue(self.matches("/home/u/.local/bin/cammy"))
+        self.assertTrue(self.matches("/x/.venv/bin/cammy --verbose"))
+
+    def test_unrelated_commands_do_not_match(self):
+        self.assertFalse(self.matches("python3 /x/backend/src/cammy/ctl.py stop"))
+        self.assertFalse(self.matches("/usr/bin/cammy-ctl toggle"))
+        self.assertFalse(self.matches("vim cammy.main.py"))
+
+
 class FakeMouse:
     def __init__(self):
         self.button_down = True

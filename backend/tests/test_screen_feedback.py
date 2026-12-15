@@ -57,6 +57,58 @@ class TestFeedbackState(unittest.TestCase):
         self.assertIsNone(FeedbackState().update({"type": "action_executed"}))
 
 
+class TestFeedbackReviewFixes(unittest.TestCase):
+    def test_a_cancelled_hold_clears_the_holding_indicator(self):
+        fs = FeedbackState()
+        self.assertEqual(fs.update(state(False, 0.6))["state"], "holding")
+        self.assertEqual(fs.update(state(False, 0.0)), {"state": "idle", "progress": 0.0})
+
+    def test_always_on_pointer_is_shown_from_debug_messages_alone(self):
+        fs = FeedbackState()  # require_engage=false: no pointer_state message ever arrives
+        self.assertEqual(fs.update(debug())["state"], "engaged")
+        self.assertEqual(fs.update(debug(button=True))["state"], "pressed")
+        self.assertEqual(fs.update(debug())["state"], "engaged")
+        self.assertEqual(fs.update(debug(active=False))["state"], "idle")
+
+    def test_gated_mode_still_ignores_debug_when_not_engaged(self):
+        fs = FeedbackState()
+        fs.update(state(False))
+        self.assertIsNone(fs.update(debug()))
+
+
+class TestLineBuffer(unittest.TestCase):
+    def test_all_queued_lines_are_returned_at_once(self):
+        from cammy.overlay.linebuffer import LineBuffer
+
+        r, w = os.pipe()
+        buf = LineBuffer(r)
+        os.write(w, b'{"a": 1}\n{"a": 2}\n{"a": 3}\n')
+        self.assertEqual(buf.read_lines(), ['{"a": 1}', '{"a": 2}', '{"a": 3}'])
+        self.assertEqual(buf.read_lines(), [])  # nothing is left behind in a Python-side buffer
+
+    def test_partial_lines_wait_for_their_end(self):
+        from cammy.overlay.linebuffer import LineBuffer
+
+        r, w = os.pipe()
+        buf = LineBuffer(r)
+        os.write(w, b'{"a"')
+        self.assertEqual(buf.read_lines(), [])
+        os.write(w, b': 1}\n{"b"')
+        self.assertEqual(buf.read_lines(), ['{"a": 1}'])
+        os.write(w, b": 2}\n")
+        self.assertEqual(buf.read_lines(), ['{"b": 2}'])
+
+    def test_eof_is_reported_after_the_last_lines(self):
+        from cammy.overlay.linebuffer import LineBuffer
+
+        r, w = os.pipe()
+        buf = LineBuffer(r)
+        os.write(w, b"x\n")
+        os.close(w)
+        self.assertEqual(buf.read_lines(), ["x"])
+        self.assertTrue(buf.eof)
+
+
 class TestScreenFeedbackProcess(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()

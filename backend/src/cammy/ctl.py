@@ -32,6 +32,9 @@ from typing import Any, Dict, List, Optional
 DEFAULT_PORT = 50800
 TIMEOUT_S = 1.0
 UNIT = "cammy.service"
+# How the backend can be started: `python -m cammy.main` (also via uv run / systemd) or the
+# installed `cammy` console script (a path ending in /cammy; the [.] keeps pgrep from matching itself)
+BACKEND_PATTERN = r"(python[0-9.]* .*-m cammy[.]main|/bin/cammy( |$))"
 
 
 def request(port: int, path: str, method: str = "GET", timeout: float = TIMEOUT_S) -> Optional[Dict[str, Any]]:
@@ -81,7 +84,7 @@ def stop_backend() -> str:
             return f"stopped {UNIT}"
     pids: List[int] = []
     if shutil.which("pgrep"):
-        out = subprocess.run(["pgrep", "-f", "python.*-m cammy[.]main"], capture_output=True, text=True).stdout
+        out = subprocess.run(["pgrep", "-f", BACKEND_PATTERN], capture_output=True, text=True).stdout
         pids = [int(p) for p in out.split() if p.isdigit() and int(p) != os.getpid()]
     for pid in pids:
         try:

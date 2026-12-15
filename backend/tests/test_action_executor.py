@@ -518,6 +518,8 @@ class TestHyprlandBackend(unittest.TestCase):
         class FakeHypr:
             size = (1000, 500)
 
+            region_generation = 0
+
             def refresh(self, now, force=False):
                 return False
 

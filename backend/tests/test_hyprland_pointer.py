@@ -170,6 +170,7 @@ class TestBackendPrecedence(unittest.TestCase):
         class Avail:
             available = True
             size = (10, 10)
+            region_generation = 0
 
             def __init__(self, *args, **kwargs):
                 pass
@@ -202,6 +203,8 @@ class TestEdgeClamping(unittest.TestCase):
 
         class FakeHypr:
             size = (1920, 1080)
+
+            region_generation = 0
 
             def refresh(self, now, force=False):
                 return False
