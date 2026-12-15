@@ -8,11 +8,13 @@ the camera), with separate close and open thresholds.
 
 CODEMAP:
 - pinch_ratio(): thumb-index distance / hand size
-- PinchTracker: update(key, landmarks) -> bool (pinching), per hand
+- PinchTracker: update(key, landmarks) -> bool (pinching), per hand; forget() keeps the state of a
+  hand that vanished for less than ``grace_s`` (a drag survives a dropped frame)
 """
 
 import math
-from typing import Dict, List, Sequence
+import time
+from typing import Dict, List, Optional, Sequence
 
 
 def pinch_ratio(landmarks: Sequence[Sequence[float]]) -> float:
@@ -24,7 +26,7 @@ def pinch_ratio(landmarks: Sequence[Sequence[float]]) -> float:
 
 
 class PinchTracker:
-    def __init__(self, close_ratio: float = 0.30, open_ratio: float = 0.50) -> None:
+    def __init__(self, close_ratio: float = 0.30, open_ratio: float = 0.50, grace_s: float = 0.3) -> None:
         """
         Args:
             close_ratio: Pinch starts when the ratio falls below this.
@@ -33,9 +35,12 @@ class PinchTracker:
         """
         self._close = close_ratio
         self._open = open_ratio
+        self._grace = grace_s  # as long as the executor tolerates a lost hand during a press
         self._state: Dict[str, bool] = {}
+        self._seen: Dict[str, float] = {}
 
-    def update(self, key: str, landmarks: List[List[float]]) -> bool:
+    def update(self, key: str, landmarks: List[List[float]], now: Optional[float] = None) -> bool:
+        self._seen[key] = time.monotonic() if now is None else now
         if not landmarks or len(landmarks) < 21:
             self._state[key] = False
             return False
@@ -45,8 +50,10 @@ class PinchTracker:
         self._state[key] = pinching
         return pinching
 
-    def forget(self, keep: List[str]) -> None:
-        """Drop state of hands no longer seen."""
+    def forget(self, keep: List[str], now: Optional[float] = None) -> None:
+        """Drop the state of hands that have not been seen for longer than the grace period."""
+        now = time.monotonic() if now is None else now
         for key in list(self._state):
-            if key not in keep:
+            if key not in keep and now - self._seen.get(key, float("-inf")) > self._grace:
                 del self._state[key]
+                self._seen.pop(key, None)
