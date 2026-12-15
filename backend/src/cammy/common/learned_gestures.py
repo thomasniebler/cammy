@@ -121,9 +121,13 @@ class LearnedGestures:
         matrix = np.array([v for vs in trained.values() for v in vs])
         # Reject threshold: shapes much farther from every example than the
         # examples are from each other are not any taught gesture
-        sample = matrix[:: max(1, len(matrix) // 200)]
+        step = max(1, len(matrix) // 200)
+        sample_idx = np.arange(0, len(matrix), step)
+        sample = matrix[sample_idx]
         d = np.linalg.norm(sample[:, None, :] - matrix[None, :, :], axis=2)
-        d[d < 1e-9] = np.inf  # a sample is not its own neighbour
+        # Only a sample's distance to itself is excluded: identical copies of it (repeated frames,
+        # or vectors made equal by rounding) are real neighbours at distance 0
+        d[np.arange(len(sample_idx)), sample_idx] = np.inf
         nearest = np.min(d, axis=1)
         nearest = nearest[np.isfinite(nearest)]
         reject = max(0.6, 3.0 * float(np.median(nearest))) if len(nearest) else 1.0
