@@ -108,6 +108,7 @@ class CammyApp:
             width=self._config.camera.width,
             height=self._config.camera.height,
             metrics=self._metrics,
+            keep_framerate=self._config.camera.keep_framerate,
         )
 
         # Initialize commands manager (persisted user-defined commands)
