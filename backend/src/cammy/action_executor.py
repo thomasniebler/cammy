@@ -1047,7 +1047,9 @@ class ActionExecutor:
 
         if not self._enabled or not hands:
             # Reset mouse smoothing when no hands are visible
-            if pointer_active:
+            if not self._enabled:
+                self._mouse_control.reset_smoothing()  # disabled: no cursor output, not even coasting
+            elif pointer_active:
                 self._pointer_lost()
             self._scroll_last_y, self._scroll_acc = None, 0.0  # a returning hand starts afresh
             return list(released)
@@ -1396,8 +1398,13 @@ class ActionExecutor:
         y = (hand.landmarks[8][1] + hand.landmarks[12][1]) / 2.0
         if self._scroll_last_y is not None:
             dy = self._scroll_last_y - y  # fingers up = positive = scroll up
-            if abs(dy) >= 0.002:  # ignore landmark jitter
+            if abs(dy) >= 0.002:  # ignore landmark jitter between two frames
                 self._scroll_acc += dy * self._scroll_gain
+                self._scroll_last_y = y
+            else:
+                # Too small to tell from jitter: keep the reference, so a slow, steady motion
+                # adds up over several frames until it exceeds the dead zone
+                y = self._scroll_last_y
             steps = int(self._scroll_acc)
             if steps:
                 self._scroll_acc -= steps
