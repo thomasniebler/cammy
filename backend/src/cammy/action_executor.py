@@ -765,6 +765,12 @@ class MouseControlAction:
         if prev is None or self._rel_pos is None:
             # (Re)acquired: continue from wherever the cursor really is
             self._rel_pos = self._read_cursor(screen_w, screen_h)
+            # A press in this very frame (pinch right after acquiring) must land where the real
+            # cursor is: seed the position and its history, without sending a move
+            x, y = int(self._rel_pos[0]), int(self._rel_pos[1])
+            self._cursor = (x, y)
+            self._history.clear()
+            self._history.append((now, x, y))
             return ActionResult.SUCCESS
         if self.button_down and now - self._press_time < self.PRESS_SETTLE_S:
             return ActionResult.SUCCESS  # hold still while the press settles
