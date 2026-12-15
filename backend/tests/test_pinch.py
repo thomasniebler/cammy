@@ -388,6 +388,44 @@ class TestReviewFixes(unittest.TestCase):
         steps = [c.args[0] for c in ex._mouse_control.scroll.call_args_list]
         self.assertEqual(steps, [1])  # 0.05 up = 1.5 steps from the first hand only
 
+    def test_press_is_aborted_when_the_cursor_cannot_be_moved(self):
+        action = MouseControlAction(margin=0.0)
+        action._pyautogui = None
+        pressed = []
+
+        class Hypr:
+            size = (100, 100)
+            region_generation = 0
+
+            def refresh(self, *a, **k):
+                return False
+
+            def move_to(self, x, y):
+                return False  # compositor IPC failed
+
+            def button(self, down):
+                pressed.append(down)
+                return True
+
+        action._hypr = Hypr()
+        action._history.append((0.0, 40, 40))
+        self.assertEqual(action.press(0.0, timestamp=0.1), ActionResult.FAILURE)
+        self.assertEqual(pressed, [])  # no button event at the wrong place
+        self.assertFalse(action.button_down)
+
+    def test_no_frames_still_release_a_held_button(self):
+        from types import SimpleNamespace
+        from cammy.main import CammyApp
+
+        ex = ActionExecutor()
+        ex._mouse_control = mock.Mock(button_down=True)
+        ex._last_pinch_time = 0.0  # the hand was last seen long ago
+        app = CammyApp.__new__(CammyApp)
+        app._action_executor = ex
+        app._config = SimpleNamespace(action=SimpleNamespace(enabled=True))
+        app._idle_tick()  # what the hand loop does when the camera delivers nothing
+        ex._mouse_control.release.assert_called()
+
     def test_shutdown_releases_the_button(self):
         ex = ActionExecutor()
         ex._mouse_control = mock.Mock()

@@ -186,14 +186,10 @@ def evaluate(
         ref = reference(run)
         tracker = FingerTracker(**params)
         for i, (t, x, y) in enumerate(run):
-            before = tracker.position
             tracker.update(x, y, t)
             frames += 1
-            if i > 0 and before is not None:
-                # a rejected sample leaves the position at the prediction
-                got = tracker.position
-                if got is not None and math.hypot(got[0] - x, got[1] - y) > 0.5 * params.get("gate_dist", 0.05):
-                    rejected += 1
+            if tracker.last_status == "rejected":  # the gate's own decision, not a residual guess
+                rejected += 1
             out = tracker.predicted(lookahead_s)
             if out is None or i < 3:
                 continue
