@@ -38,6 +38,11 @@ class DetectionConfig:
     min_tracking_confidence: float = 0.5
     max_faces: int = 5
     max_hands: int = 2
+    # Brighten dark frames before hand detection (the preview and recordings
+    # stay untouched): "auto" (only when dark), "on" or "off". Keeps tracking
+    # reliable in dim light now that camera.keep_framerate trades brightness
+    # for frame rate.
+    low_light_boost: str = "auto"
 
     def to_dict(self) -> Dict:
         return asdict(self)

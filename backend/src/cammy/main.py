@@ -35,6 +35,7 @@ from .common.types import GestureType, PipelineResult
 from .common.commands import CommandsManager
 from .common.recorder import SessionRecorder
 from .common.engage import EngageGate
+from .common.lowlight import LowLightEnhancer
 
 
 logger = setup_logger(__name__)
@@ -60,6 +61,7 @@ class CammyApp:
         self._commands_manager: Optional[CommandsManager] = None
         # Opt-in: CAMMY_POINTER_LOG=<csv> and CAMMY_RECORD_VIDEO=1 (see common/recorder.py)
         self._recorder: Optional[SessionRecorder] = None
+        self._lowlight = LowLightEnhancer(self._config.detection.low_light_boost)
         pointer_log = os.environ.get("CAMMY_POINTER_LOG")
         if pointer_log and os.environ.get("CAMMY_RECORD_VIDEO") == "1":
             self._recorder = SessionRecorder(pointer_log, fps=self._config.camera.fps)
@@ -256,7 +258,8 @@ class CammyApp:
 
             # Process frame
             frame_clock = time.monotonic()
-            hands = self._hand_pipeline.process(frame.frame)
+            # Detectors get a brightened copy in the dark; recordings keep the raw frame
+            hands = self._hand_pipeline.process(self._lowlight.process(frame.frame))
 
             if self._recorder:
                 first = hands[0] if hands else None
