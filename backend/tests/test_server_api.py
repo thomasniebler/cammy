@@ -331,6 +331,38 @@ class TestRestEndpoints(unittest.TestCase):
         c2 = self._client(face=FakeFacePipeline(ok=False))
         self.assertEqual(c2.post("/api/identities", json={"name": "Bob"}).status_code, 422)
 
+    def _face_with_identities(self, names, remove_ok):
+        class Face:
+            def __init__(self):
+                self.names = list(names)
+
+            def remove_identity(self, name):
+                if remove_ok and name in self.names:
+                    self.names.remove(name)
+                    return True
+                return False
+
+            def get_identities(self):
+                return list(self.names)
+
+        return Face()
+
+    def test_delete_identity_succeeds(self):
+        face = self._face_with_identities(["Alice"], remove_ok=True)
+        self.assertEqual(self._client(face=face).delete("/api/identities/Alice").status_code, 200)
+        self.assertEqual(face.names, [])
+
+    def test_delete_of_an_unknown_identity_stays_idempotent(self):
+        face = self._face_with_identities([], remove_ok=True)
+        self.assertEqual(self._client(face=face).delete("/api/identities/Ghost").status_code, 200)
+
+    def test_failed_delete_is_reported_not_swallowed(self):
+        # the face process is restarting: nothing was removed and the identity is still enrolled
+        face = self._face_with_identities(["Alice"], remove_ok=False)
+        r = self._client(face=face).delete("/api/identities/Alice")
+        self.assertEqual(r.status_code, 503)
+        self.assertEqual(face.names, ["Alice"])
+
 
 class _FakeCap:
     """Camera that delivers a frame every `interval` seconds, like a real driver."""
