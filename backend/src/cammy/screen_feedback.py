@@ -31,6 +31,7 @@ class FeedbackState:
 
     def __init__(self) -> None:
         self.engaged = False
+        self._gated = False  # pointer_state messages seen: an engage gesture is in use
         self._current: Dict[str, Any] = {"state": "idle", "progress": 0.0}
 
     def _set(self, state: str, progress: float = 0.0) -> Optional[Dict[str, Any]]:
@@ -44,6 +45,7 @@ class FeedbackState:
         """The new display state if this message changes it, else None."""
         kind = message.get("type")
         if kind == "pointer_state":
+            self._gated = True
             was_engaged = self.engaged
             self.engaged = bool(message.get("engaged"))
             if self.engaged:
@@ -52,10 +54,17 @@ class FeedbackState:
             if progress > 0:
                 return self._set("holding", progress)
             return self._set("released" if was_engaged else "idle")
-        if kind == "pointer_debug" and self.engaged:
-            if not message.get("active") or message.get("status") == "coast":
-                return self._set("lost")
-            return self._set("pressed" if message.get("button") else "engaged")
+        if kind == "pointer_debug":
+            if not self._gated:
+                # Always-on pointer (action.require_engage = false): no pointer_state is ever
+                # sent. The pointer is in use exactly while the tracker is active.
+                if not message.get("active"):
+                    return self._set("idle")
+                return self._set("pressed" if message.get("button") else "engaged")
+            if self.engaged:
+                if not message.get("active") or message.get("status") == "coast":
+                    return self._set("lost")
+                return self._set("pressed" if message.get("button") else "engaged")
         return None
 
 
