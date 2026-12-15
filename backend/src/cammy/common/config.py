@@ -64,6 +64,14 @@ class ActionConfig:
     # clicks, a held one drags. The button goes down where the cursor was
     # `press_lag_ms` ago, because the fingertip moves while the fingers close.
     press_lag_ms: float = 150.0
+    # "absolute": the cursor is where the finger is in the camera frame.
+    # "relative": the cursor moves by the finger's movement, like a touchpad
+    # (slow = precise, fast = covers the screen; lift and re-engage the hand
+    # to reposition it without moving the cursor).
+    pointer_mode: str = "absolute"
+    # Relative mode: cursor movement per finger movement when slow / when fast
+    pointer_gain_min: float = 0.6
+    pointer_gain_max: float = 2.5
     # Gesture that scrolls with vertical hand movement ("" = off, e.g. to keep
     # its mapped action) and its speed in wheel steps per camera-frame height
     # (negative inverts the direction).
