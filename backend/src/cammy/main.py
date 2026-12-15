@@ -156,6 +156,7 @@ class CammyApp:
             camera=self._camera,
             commands_manager=self._commands_manager,
             metrics=self._metrics,
+            hand_pipeline=self._hand_pipeline,
         )
 
         # Start components

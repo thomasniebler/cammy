@@ -308,6 +308,7 @@ class RestAPI:
         self._camera = None
         self._commands_manager: Optional[CommandsManager] = None
         self._metrics = None
+        self._hand_pipeline = None
 
     def set_dependencies(
         self,
@@ -318,9 +319,11 @@ class RestAPI:
         camera=None,
         commands_manager: Optional[CommandsManager] = None,
         metrics=None,
+        hand_pipeline=None,
     ) -> None:
         """Set dependencies for API endpoints."""
         self._metrics = metrics
+        self._hand_pipeline = hand_pipeline
         self._config_manager = config_manager
         self._identity_store = identity_store
         self._face_pipeline = face_pipeline
@@ -469,6 +472,41 @@ class RestAPI:
             if self._metrics is None:
                 return {"fps": 0, "rates": {}, "pipelines": {}}
             return self._metrics.to_dict()
+
+        # ── Taught gestures (learned classifier) ─────────────────────────────
+        def _learned():
+            learned = getattr(self._hand_pipeline, "learned", None)
+            if learned is None:
+                raise HTTPException(status_code=503, detail="Hand pipeline not available")
+            return learned
+
+        @app.get("/api/gestures/samples")
+        async def gesture_samples():
+            learned = _learned()
+            return {
+                "samples": learned.counts(),
+                "active": learned.active,
+                "capture": learned.capture_status(),
+            }
+
+        @app.post("/api/gestures/samples/{gesture}/capture", status_code=202)
+        async def capture_gesture_samples(gesture: str, frames: int = 40):
+            """Record the next ``frames`` frames of the visible hand as examples of ``gesture``."""
+            learned = _learned()
+            if not learned.is_valid_gesture(gesture):
+                raise HTTPException(status_code=400, detail="Unknown gesture")
+            if not 1 <= frames <= 300:
+                raise HTTPException(status_code=400, detail="frames must be 1-300")
+            learned.start_capture(gesture, frames)
+            return {"status": "capturing", "gesture": gesture, "frames": frames}
+
+        @app.delete("/api/gestures/samples/{gesture}")
+        async def clear_gesture_samples(gesture: str):
+            learned = _learned()
+            if not learned.is_valid_gesture(gesture):
+                raise HTTPException(status_code=400, detail="Unknown gesture")
+            learned.clear(gesture)
+            return {"status": "ok"}
 
         @app.get("/api/gestures/mapping")
         async def get_gesture_mappings():
@@ -656,6 +694,7 @@ class CammyServer:
         camera=None,
         commands_manager: Optional[CommandsManager] = None,
         metrics=None,
+        hand_pipeline=None,
     ) -> None:
         """Set dependencies for servers."""
         self._rest_api.set_dependencies(
@@ -666,6 +705,7 @@ class CammyServer:
             camera=camera,
             commands_manager=commands_manager,
             metrics=metrics,
+            hand_pipeline=hand_pipeline,
         )
         # Wire action_executed callback so the executor broadcasts over WS
         if action_executor is not None:

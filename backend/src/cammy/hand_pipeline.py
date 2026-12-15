@@ -21,6 +21,7 @@ import numpy as np
 
 from .common.logging import setup_logger
 from .common.pinch import PinchTracker
+from .common.learned_gestures import LearnedGestures
 from .common.queue import ThreadSafeQueue
 from .common.metrics import SystemMetrics, LatencyTracker
 from .common.types import (
@@ -173,13 +174,14 @@ class HandDetector:
 class GestureClassifier:
     """Gesture classifier using MediaPipe or rule-based."""
 
-    def __init__(self, use_builtin: bool = True):
+    def __init__(self, use_builtin: bool = True, learned: Optional[LearnedGestures] = None):
         """Initialize gesture classifier.
 
         Args:
             use_builtin: Use MediaPipe built-in gesture recognizer
         """
         self._use_builtin = use_builtin
+        self._learned = learned
         self._recognizer = None
         self._initialize()
 
@@ -214,6 +216,10 @@ class GestureClassifier:
         Returns:
             Tuple of (gesture_type, confidence)
         """
+        if self._learned is not None:
+            taught = self._learned.predict(landmarks)
+            if taught is not None:
+                return taught
         return self._classify_rule_based(landmarks)
 
     def _classify_rule_based(
@@ -397,7 +403,8 @@ class HandPipeline:
             min_detection_confidence=min_detection_confidence,
             min_tracking_confidence=min_tracking_confidence,
         )
-        self._classifier = GestureClassifier(use_builtin=use_builtin_gestures)
+        self.learned = LearnedGestures()
+        self._classifier = GestureClassifier(use_builtin=use_builtin_gestures, learned=self.learned)
         self._stabilizer = GestureStabilizer()
         self._held_conf: Dict[str, float] = {}  # last score of each hand's stable gesture
 
@@ -443,6 +450,10 @@ class HandPipeline:
         """
         with LatencyTracker(self._metrics, "hand_detection"):
             detections = self._detector.detect(frame)
+
+        # Teach mode: the first hand of this frame becomes a training example
+        if detections and self.learned.capture_status() is not None:
+            self.learned.offer_frame(detections[0].get("landmarks", []))
 
         # Classify every hand first, then debounce the labels across frames
         classified = []
