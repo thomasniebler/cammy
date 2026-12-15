@@ -1034,7 +1034,9 @@ class ActionExecutor:
         """
         self._update_engagement(hands)
         pointer_active = self._pointer_active
-        released = self._release_if_lost(hands, pointer_active)
+        # One hand drives the pointer; only its gesture decides whether the button stays down
+        pointer_hand = self._select_pointer_hand(hands) if pointer_active else None
+        released = self._release_if_lost(hands, pointer_active, pointer_hand)
 
         if not self._enabled or not hands:
             # Reset mouse smoothing when no hands are visible
@@ -1052,7 +1054,6 @@ class ActionExecutor:
             self._pointer_lost()
 
         scrolled = False
-        pointer_hand = self._select_pointer_hand(hands) if pointer_active else None
         for hand in hands:
             gesture = hand.gesture
             if gesture == GestureType.UNKNOWN or gesture == GestureType.NONE:
@@ -1287,14 +1288,19 @@ class ActionExecutor:
     # A pinch that is not seen for this long is released (hand lost mid-drag)
     PINCH_LOST_GRACE_S: float = 0.3
 
-    def _release_if_lost(self, hands: List[DetectedHand], pointer_active: bool) -> List[Action]:
+    def _release_if_lost(
+        self,
+        hands: List[DetectedHand],
+        pointer_active: bool,
+        pointer_hand: Optional[DetectedHand] = None,
+    ) -> List[Action]:
         """Let go of the mouse button when the pinch is over or control is lost."""
         if not self._mouse_control.button_down:
             return []
         now = time.monotonic()
         if pointer_active:
-            if any(h.gesture == GestureType.OK_SIGN for h in hands):
-                return []  # still pinching
+            if pointer_hand is not None and pointer_hand.gesture == GestureType.OK_SIGN:
+                return []  # the driving hand is still pinching (another hand's pinch does not count)
             if not hands and now - self._last_pinch_time <= self.PINCH_LOST_GRACE_S:
                 return []  # hand lost for a moment: hold the button
         # fingers parted, hand gone for good, or control released

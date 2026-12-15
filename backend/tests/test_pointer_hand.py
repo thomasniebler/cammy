@@ -91,3 +91,12 @@ class TestSinglePointerHand(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_an_ignored_hands_pinch_does_not_keep_the_button_down(self):
+        a, b = (0.35, 0.42), (0.60, 0.40)
+        pinch = GestureType.OK_SIGN
+        self.ex.execute([hand(a, pinch, 0.95), hand(b, pinch, 0.80)])
+        self.assertTrue(self.mouse.button_down)
+        # the driving (tracked) hand opens into pointing while the other keeps pinching
+        self.ex.execute([hand(a, GestureType.POINTING, 0.95), hand(b, pinch, 0.80)])
+        self.assertFalse(self.mouse.button_down)
