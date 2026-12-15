@@ -8,7 +8,7 @@ from cammy.common.types import DetectedFace
 
 
 class StubFacePipeline:
-    def __init__(self, delay=0.0, crash_after=None, identities=None):
+    def __init__(self, delay=0.0, crash_after=None, identities=None, identity_store=None):
         self._delay = delay
         self._calls = 0
         self._crash_after = crash_after
@@ -48,3 +48,18 @@ def make_broken(**kwargs):
 def make_hanging_start(**kwargs):
     """A pipeline whose models never finish loading."""
     time.sleep(3600)
+
+
+class EchoPipeline(StubFacePipeline):
+    """Reports where it keeps identities and which thread limits its process started with."""
+
+    def process(self, frame):
+        directory = str(self._store.storage_dir) if getattr(self, "_store", None) else "none"
+        limits = "/".join(os.environ.get(v, "-") for v in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS"))
+        return [DetectedFace(identity=f"{directory}|{limits}", confidence=1.0)]
+
+
+def make_echo(identity_store=None, **kwargs):
+    p = EchoPipeline(**kwargs)
+    p._store = identity_store
+    return p

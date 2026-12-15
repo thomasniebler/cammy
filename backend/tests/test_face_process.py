@@ -99,6 +99,17 @@ class TestFaceProcess(unittest.TestCase):
         (store_dir / "bob.json").unlink()  # deleted by the child
         self.assertNotIn("bob", fp.identity_store.list_identities())
 
+    def test_child_uses_the_directory_the_proxy_lists(self):
+        fp = self.spawn(factory="tests.face_stub:make_echo")
+        directory, _ = fp.process(np.zeros((8, 8, 3), np.uint8))[0].identity.split("|")
+        self.assertEqual(directory, str(fp.identity_store.storage_dir))
+
+    def test_thread_limits_reach_the_child_before_it_imports_numpy(self):
+        fp = self.spawn(factory="tests.face_stub:make_echo", threads=2)
+        _, limits = fp.process(np.zeros((8, 8, 3), np.uint8))[0].identity.split("|")
+        self.assertEqual(limits, "2/2")
+        self.assertNotEqual(os.environ.get("OPENBLAS_NUM_THREADS"), "2")  # the parent is untouched
+
     def test_close_stops_the_child_and_later_calls_are_harmless(self):
         fp = make(self.dir.name)
         fp.process(np.zeros((8, 8, 3), np.uint8))

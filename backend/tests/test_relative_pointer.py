@@ -95,6 +95,19 @@ class TestRelativeMode(unittest.TestCase):
         action.press(0.15, timestamp=5.0)  # pinch in the same frame
         self.assertEqual(log, [(321, 654)])  # pressed (re-placed) where the physical cursor is
 
+    def test_the_held_position_during_settle_is_in_the_history(self):
+        action, log = make(start=(500, 500), gain_min=1.0, gain_max=1.0)
+        end = sweep(action, 0.5, 0.4, 10)  # the finger travels while the pinch closes
+        moved_to = action._cursor
+        action.press(0.15, timestamp=end)  # rolled back to where the cursor was 150 ms ago
+        held = tuple(int(v) for v in action._press_pos)
+        self.assertNotEqual(held, moved_to)
+        for i in range(1, 5):  # the finger keeps drifting while the press settles
+            action.move(0.4 - 0.01 * i, 0.5, timestamp=end + i * 0.03)
+        action.release(timestamp=end + 0.15)
+        # a second pinch shortly after: 150 ms back falls in the held period, not before the rollback
+        self.assertEqual(action._position_at(end + 0.2 - 0.15), held)
+
     def test_clamped_to_the_screen(self):
         action, log = make(start=(990, 500), gain_min=1.0, gain_max=1.0)
         sweep(action, 0.5, 0.0, 15)

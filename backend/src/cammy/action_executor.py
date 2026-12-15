@@ -810,7 +810,10 @@ class MouseControlAction:
             self._history.append((now, x, y))
             return ActionResult.SUCCESS
         if self.button_down and now - self._press_time < self.PRESS_SETTLE_S:
-            return ActionResult.SUCCESS  # hold still while the press settles
+            # hold still while the press settles; keep recording where the cursor is, so a
+            # lag-compensated press right after a release finds the held position in the history
+            self._history.append((now, int(self._rel_pos[0]), int(self._rel_pos[1])))
+            return ActionResult.SUCCESS
         span = 1.0 - 2.0 * self._margin
         dfx, dfy = target[0] - prev[0], target[1] - prev[1]
         speed = math.hypot(dfx, dfy) / max(now - prev[2], 1.0 / 120.0)
@@ -1085,6 +1088,7 @@ class ActionExecutor:
             self._pointer_lost()
 
         scrolled = False
+        scroll_hand = self._select_scroll_hand(hands)
         for hand in hands:
             gesture = hand.gesture
             if gesture == GestureType.UNKNOWN or gesture == GestureType.NONE:
@@ -1143,8 +1147,9 @@ class ActionExecutor:
                 and self._scroll_gesture is not None
                 and gesture == self._scroll_gesture
             ):
-                self._scroll(hand)
-                scrolled = True
+                if hand is scroll_hand:  # one hand scrolls; the other is ignored, not mixed in
+                    self._scroll(hand)
+                    scrolled = True
                 continue
 
             # ── Regular gesture → action dispatch ─────────────────────────
@@ -1246,7 +1251,13 @@ class ActionExecutor:
                     with self._lock:
                         self._slow_pending.discard(name)
 
-            self._slow_actions.submit(run)
+            try:
+                self._slow_actions.submit(run)
+            except RuntimeError:
+                # Pool already shut down: the app is stopping
+                with self._lock:
+                    self._slow_pending.discard(name)
+                return ActionResult.FAILURE
             return ActionResult.SUCCESS
         else:
             # Default: keypress
@@ -1267,6 +1278,17 @@ class ActionExecutor:
         self._enabled = False
         self._mouse_control.release()
         self._mouse_control.reset_smoothing()
+
+    def shutdown(self) -> None:
+        """Stop for good: no new actions, queued slow actions are cancelled.
+
+        A shell command or webhook that is already running is left to finish.
+        """
+        self._enabled = False
+        # Never leave the desktop with a pressed button (a pinch may be in progress at SIGTERM)
+        self._mouse_control.release()
+        self._mouse_control.reset_smoothing()
+        self._slow_actions.shutdown(wait=False, cancel_futures=True)
 
     @property
     def _pointer_active(self) -> bool:
@@ -1399,6 +1421,23 @@ class ActionExecutor:
         return min(
             candidates,
             key=lambda h: math.hypot(h.landmarks[8][0] - tracked[0], h.landmarks[8][1] - tracked[1]),
+        )
+
+    def _select_scroll_hand(self, hands: List[DetectedHand]) -> Optional[DetectedHand]:
+        """The one hand that scrolls: the one at the height scrolling continues from, else the first."""
+        if self._scroll_gesture is None:
+            return None
+        candidates = [
+            h for h in hands
+            if h.gesture == self._scroll_gesture and h.landmarks and len(h.landmarks) > 12
+        ]
+        if not candidates:
+            return None
+        if self._scroll_last_y is None or len(candidates) == 1:
+            return max(candidates, key=lambda h: h.gesture_confidence)
+        return min(
+            candidates,
+            key=lambda h: abs((h.landmarks[8][1] + h.landmarks[12][1]) / 2.0 - self._scroll_last_y),
         )
 
     def _scroll(self, hand: DetectedHand) -> None:

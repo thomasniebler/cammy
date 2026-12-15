@@ -36,6 +36,14 @@ parent (main.py, server.py)                       child (spawned, name "CammyFac
 - `close()` asks the child to exit, then kills it; no process is left behind.
 - Blocking calls belong on their own thread (face loop, `run_in_executor` in the REST handlers).
 
+## Child environment
+
+- The identity directory of the proxy's store is passed to the child (`identity_dir` in the factory
+  kwargs, turned into an `IdentityStore` there): both sides always use the same files.
+- `face_threads` becomes `OMP/OPENBLAS/MKL/NUMEXPR_NUM_THREADS` and `TF_NUM_*` in the environment the
+  child is *spawned* with (restored in the parent right after), because the spawned interpreter imports
+  NumPy before `_child_main` runs; `nice` is applied in the child.
+
 ## Configuration
 
 `performance.face_process` (bool), `performance.face_nice` (15), `performance.face_threads` (2),
