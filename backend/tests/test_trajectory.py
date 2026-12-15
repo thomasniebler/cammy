@@ -24,6 +24,24 @@ class TestFingerTracker(unittest.TestCase):
         self.assertEqual(tr.update(0.4, 0.6, 0.0), (0.4, 0.6))
         self.assertTrue(tr.active)
 
+    def test_a_fast_consistent_sweep_is_followed(self):
+        tr = FingerTracker()
+        for i in range(10):
+            tr.update(0.1, 0.5, i / 30)  # resting
+        t, xs = 10 / 30, []
+        for i in range(1, 11):  # then 0.08 per frame: farther than the gate on every frame
+            xs.append(tr.update(0.1 + 0.08 * i, 0.5, t + i / 30)[0])
+        self.assertGreater(xs[-1], 0.7)  # it caught up (the old tracker stayed at 0.1)
+        self.assertGreater(xs[3], 0.1)  # and did not wait for the end of the sweep
+
+    def test_alternating_glitches_are_still_rejected(self):
+        tr = FingerTracker()
+        for i in range(10):
+            tr.update(0.5, 0.5, i / 30)
+        for i in range(10, 16):
+            x = 0.9 if i % 2 == 0 else 0.1  # wild, different places each frame
+            self.assertAlmostEqual(tr.update(x, 0.5, i / 30)[0], 0.5, delta=0.02)
+
     def test_single_glitch_is_ignored(self):
         tr = FingerTracker()
         moving(tr, 20, vx=0.0)

@@ -68,21 +68,31 @@ src/cammy/action_executor.py
 | THUMBS_DOWN | volume_down | 1000ms |
 | PEACE | media_next | 1000ms |
 | POINTING | *mouse move* (built-in) | continuous |
-| OK_SIGN | *mouse click* (built-in) | 800ms |
+| OK_SIGN | *pinch: press / drag / release* (built-in) | none |
 
 ## Mouse Control
 
 Backends (in order of preference): `HyprlandPointer` on Hyprland/Wayland, else `pyautogui` on X11. Hyprland wins even if pyautogui imports (XWayland only reaches X11 windows). `HyprlandPointer` (moves via the Hyprland IPC socket `dispatch movecursor`, clicks via `ydotool`; needs `ydotoold`). The camera maps onto one monitor: `$CAMMY_MONITOR` or the monitor focused at startup.
 
-`MouseControlAction` smooths the raw MediaPipe landmark positions with a **One Euro filter**
-(`OneEuroFilter`) before mapping them to screen coordinates: strong smoothing while the
-finger rests (no jitter), almost none while it moves fast (no lag).
+`MouseControlAction` runs the raw fingertip through a **Kalman tracker** (`common/trajectory.py`,
+`FingerTracker`) before mapping it to screen coordinates: a constant-velocity model whose
+acceleration noise is small while the finger rests (no jitter) and large while it moves (no lag).
 
+- **Margin** (`margin`, default 0.12): the outer border of the camera frame is unused, so the screen
+  edges are reachable although the hand is tracked badly at the frame edge.
+- **Distance gate**: a measurement far from the prediction is ignored as a glitch; consecutive
+  outliers that agree (same place, or the same direction at believable speed) are accepted as a real
+  jump or fast sweep and restart the track with the speed they show.
+- **Coasting**: when the finger is not seen for a frame, the track advances along its velocity (fading
+  over ~0.15 s) instead of freezing; `ActionExecutor._pointer_lost()` coasts for a 0.3 s grace period,
+  only a longer gap resets the tracker.
+- **Lookahead** (`lookahead_ms`, default 20): the cursor aims slightly ahead of the track, faded by
+  speed so a resting finger adds no jitter.
 - **X axis is mirrored** (`screen_x = (1 − norm_x) × screen_width`) to match the typical
   mirrored/selfie camera preview shown in the UI.
-- `min_cutoff` (default `1.0` Hz): lower = steadier at rest. `beta` (default `10.0`): higher = less lag in motion.
-- `reset_smoothing()` is called automatically when no POINTING hand is detected, so the
-  next pointing frame starts from the raw position without accumulated lag.
+- `reset_smoothing()` resets the tracker; the `tracker_params` override its constants.
+- Opt-in recorder: `CAMMY_POINTER_LOG=/path.csv` writes the pointer samples (plus an MP4 and a frames
+  CSV next to it, size capped).
 
 Mouse control can be toggled:
 ```python
@@ -134,7 +144,7 @@ ActionMapper
 └── get_action(gesture) → ActionConfig
 
 MouseControlAction
-├── _filter_x/y: OneEuroFilter  # speed-adaptive smoothing
+├── _tracker: FingerTracker  # Kalman track (position, velocity), gate, coast, lookahead
 ├── move(norm_x, norm_y, timestamp=None) → ActionResult
 ├── click() → ActionResult
 └── reset_smoothing()
