@@ -393,6 +393,47 @@ class TestSlowActionsDoNotBlock(unittest.TestCase):
         self.assertEqual(runs, [])
 
 
+class TestExecutorShutdown(unittest.TestCase):
+    def test_shutdown_cancels_queued_and_refuses_new_slow_actions(self):
+        import threading
+        import time as _time
+
+        executor = ActionExecutor()
+        runs = []
+
+        class Shell:
+            def execute(self, payload):
+                runs.append(payload)
+                return ActionResult.SUCCESS
+
+        executor._shell = Shell()
+        gate = threading.Event()
+        for _ in range(2):  # both workers busy, so the action stays queued
+            executor._slow_actions.submit(gate.wait, 2)
+        config = ActionConfig(
+            action_type=ActionType.SHELL,
+            action_name="late",
+            payload={"command": "x"},
+            command_type="shell",
+        )
+        self.assertEqual(executor._execute_action(config), ActionResult.SUCCESS)
+
+        executor.shutdown()
+        gate.set()
+        _time.sleep(0.2)
+
+        self.assertEqual(runs, [], "queued action ran after shutdown")
+        self.assertFalse(executor.is_enabled)
+        other = ActionConfig(
+            action_type=ActionType.SHELL,
+            action_name="after",
+            payload={"command": "x"},
+            command_type="shell",
+        )
+        self.assertEqual(executor._execute_action(other), ActionResult.FAILURE)
+        self.assertEqual(runs, [])
+
+
 class TestActionExecutorMouseControl(unittest.TestCase):
     """Tests for mouse control integration in ActionExecutor."""
 
