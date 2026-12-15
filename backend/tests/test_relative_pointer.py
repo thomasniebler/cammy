@@ -79,6 +79,18 @@ class TestRelativeMode(unittest.TestCase):
         action.move(0.89, 0.1, timestamp=end + 2.0 + 1 / 30)
         self.assertLess(abs(log[-1][0] - before[0]), 40)  # continues from there
 
+    def test_a_long_gap_between_samples_is_a_reacquisition_not_motion(self):
+        # frames stop for 0.6 s (the tracker starts a new track), the hand is repositioned
+        action, log = make(start=(500, 500), gain_min=1.0, gain_max=1.0)
+        action.move(0.5, 0.5, timestamp=0.0)
+        action.move(0.5, 0.5, timestamp=1 / 30)
+        action.coast(timestamp=0.1)
+        n = len(log)
+        action.move(0.2, 0.5, timestamp=0.7)  # 0.3 of the frame away: must not become cursor motion
+        self.assertEqual(len(log), n)
+        action.move(0.19, 0.5, timestamp=0.7 + 1 / 30)
+        self.assertLess(abs(log[-1][0] - 500), 40)
+
     def test_reacquisition_rereads_the_real_cursor(self):
         action, log = make(start=(100, 100), gain_min=1.0, gain_max=1.0)
         action.move(0.5, 0.5, timestamp=0.0)
