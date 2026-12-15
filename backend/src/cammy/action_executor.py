@@ -428,6 +428,7 @@ class HyprlandPointer:
         self.available = False
         self.target = target or "focused"
         self.monitors: List[Dict[str, Any]] = []
+        self.region_generation = 0  # bumped whenever the mapped screen area changes
         self._last_refresh = time.monotonic()
         self._sock_path: Optional[str] = None
         self._ydotool: Optional[str] = None
@@ -513,6 +514,8 @@ class HyprlandPointer:
         label, origin, size = self.choose_region(monitors, self.target)
         changed = (label, origin, size) != (getattr(self, "monitor", None), self.origin, self.size)
         self.monitor, self.origin, self.size = label, origin, size
+        if changed:
+            self.region_generation += 1  # lets every consumer notice, whoever triggered the refresh
         return changed
 
     # Monitors are re-read at most this often (hotplug, layout changes, focus)
@@ -716,9 +719,11 @@ class MouseControlAction:
 
         # Prefer the native compositor backend: pyautogui may import fine under
         # XWayland yet only reach X11 windows.
+        self._region_gen = 0
         pointer = HyprlandPointer(monitor)
         if pointer.available:
             self._hypr = pointer
+            self._region_gen = pointer.region_generation
             logger.info("MouseControlAction using Hyprland backend")
 
         if self._hypr is None and PYAUTOGUI_AVAILABLE:
@@ -756,10 +761,19 @@ class MouseControlAction:
         names = [m["name"] for m in self._hypr.monitors]
         if target not in ("focused", "all") and target not in names:
             return False
-        self._hypr.set_target(target)
-        self._rel_pos = None
-        self._rel_prev = None
+        self._hypr.set_target(target)  # the hand thread notices through region_generation
         return True
+
+    def _sync_region(self) -> None:
+        """Pick up a changed screen area (hotplug, focus, or a selection made over the API)."""
+        if not self._hypr:
+            return
+        self._hypr.refresh(time.monotonic())
+        if self._hypr.region_generation != self._region_gen:
+            self._region_gen = self._hypr.region_generation
+            self._rel_pos = None  # relative mode: find the real cursor again
+            self._rel_prev = None
+            self._last_pixel = None  # absolute mode: the same pixel is a different place now
 
     def _get_screen_size(self) -> Tuple[int, int]:
         if self._hypr:
@@ -853,9 +867,7 @@ class MouseControlAction:
         if target is None:
             return ActionResult.SKIP
         now = time.monotonic() if now is None else now
-        if self._hypr and self._hypr.refresh(time.monotonic()):
-            self._rel_pos = None  # the screen area changed: find the cursor again
-            self._rel_prev = None
+        self._sync_region()
         screen_w, screen_h = self._get_screen_size()
         if self._relative:
             return self._move_relative(target, now, screen_w, screen_h)

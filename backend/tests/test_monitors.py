@@ -55,6 +55,7 @@ def pointer(monitors, target="focused"):
     p = HyprlandPointer.__new__(HyprlandPointer)
     p.target = target
     p.monitors = []
+    p.region_generation = 0
     p.origin, p.size, p.monitor = (0, 0), (0, 0), None
     p._last_refresh = 0.0
     p._current = monitors
@@ -119,6 +120,10 @@ class FakeHypr:
         self.moves = []
         self.refreshes = []
 
+    @property
+    def region_generation(self):
+        return self._p.region_generation
+
     def refresh(self, now, force=False):
         self.refreshes.append(force)
         return self._p.refresh(now, force)
@@ -139,6 +144,8 @@ def mouse_with(monitors, target="focused"):
     mc._pyautogui = None
     mc._rel_pos = (5.0, 5.0)
     mc._rel_prev = (0, 0, 0)
+    mc._last_pixel = (10, 10)
+    mc._region_gen = mc._hypr.region_generation
     return mc
 
 
@@ -157,11 +164,28 @@ class TestMouseControlMonitors(unittest.TestCase):
         self.assertTrue(mc.set_monitor("all"))
         self.assertTrue(mc.set_monitor("focused"))
 
-    def test_changing_monitor_resets_the_relative_cursor(self):
+    def test_changing_monitor_resets_cursor_state_on_the_next_move(self):
         mc = mouse_with([LAPTOP, EXTERNAL])
         mc.set_monitor("DP-1")
+        mc._sync_region()  # what the hand thread does at the start of every move
         self.assertIsNone(mc._rel_pos)
         self.assertIsNone(mc._rel_prev)
+        self.assertIsNone(mc._last_pixel)  # an unchanged pixel must still be sent to the new screen
+
+    def test_a_change_seen_by_api_polling_is_not_lost(self):
+        # the UI's GET /api/monitors refreshes (and absorbs the change) before the move loop does
+        mc = mouse_with([LAPTOP, EXTERNAL], "DP-1")
+        mc._hypr._p._current = [LAPTOP]  # DP-1 unplugged
+        mc.monitor_info()  # force-refresh from the REST thread
+        mc._sync_region()
+        self.assertIsNone(mc._rel_pos)
+        self.assertIsNone(mc._last_pixel)
+
+    def test_no_change_keeps_the_cursor_state(self):
+        mc = mouse_with([LAPTOP, EXTERNAL])
+        mc._sync_region()
+        self.assertEqual(mc._rel_pos, (5.0, 5.0))
+        self.assertEqual(mc._last_pixel, (10, 10))
 
     def test_without_hyprland_nothing_is_supported(self):
         mc = MouseControlAction.__new__(MouseControlAction)
