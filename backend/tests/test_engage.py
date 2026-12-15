@@ -146,7 +146,8 @@ class TestExecutorWithGate(unittest.TestCase):
             ex.execute([hand(O)])  # progress > 0 is shown
             now[0] += 0.5
             ex.execute([hand(P)])  # hold abandoned: gap exceeded
-        self.assertEqual(events[-1], {"type": "pointer_state", "engaged": False, "progress": 0.0})
+        states = [e for e in events if e["type"] == "pointer_state"]
+        self.assertEqual(states[-1], {"type": "pointer_state", "engaged": False, "progress": 0.0})
 
     def test_state_is_repeated_so_a_new_ui_catches_up(self):
         ex, gate = self._executor(True)

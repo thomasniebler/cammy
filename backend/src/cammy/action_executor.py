@@ -763,16 +763,22 @@ class MouseControlAction:
         """Release the left button (no-op if it is not down)."""
         if not self.button_down:
             return ActionResult.SKIP
-        self.button_down = False  # even if the release fails: never think it is held
         self._offset_time = time.monotonic() if timestamp is None else timestamp
         try:
             if self._hypr:
-                return ActionResult.SUCCESS if self._hypr.button(False) else ActionResult.FAILURE
-            self._pyautogui.mouseUp()
-            return ActionResult.SUCCESS
+                ok = self._hypr.button(False)
+            else:
+                self._pyautogui.mouseUp()
+                ok = True
         except Exception as e:
             logger.error(f"Mouse release failed: {e}")
-            return ActionResult.FAILURE
+            ok = False
+        # Only a successful release clears the held state; after a failure the next
+        # release()/cleanup call retries, so the desktop is not left dragging.
+        if ok:
+            self.button_down = False
+            return ActionResult.SUCCESS
+        return ActionResult.FAILURE
 
     def scroll(self, steps: int) -> ActionResult:
         """Scroll the wheel by whole steps (positive = up)."""
@@ -911,7 +917,8 @@ class ActionExecutor:
             # Reset mouse smoothing when no hands are visible
             if pointer_active:
                 self._pointer_lost()
-            return []
+            self._scroll_last_y, self._scroll_acc = None, 0.0  # a returning hand starts afresh
+            return list(released)
 
         executed = list(released)
 
@@ -1090,13 +1097,15 @@ class ActionExecutor:
         self._enabled = True
 
     def disable(self) -> None:
-        """Disable action execution."""
+        """Disable action execution (a held mouse button is released)."""
         self._enabled = False
+        self._mouse_control.release()
+        self._mouse_control.reset_smoothing()
 
     @property
     def _pointer_active(self) -> bool:
         """Pointer control is on, and (if a gate is set) engaged."""
-        return self._mouse_enabled and (
+        return self._enabled and self._mouse_enabled and (
             self._engage_gate is None or self._engage_gate.engaged
         )
 
@@ -1157,7 +1166,9 @@ class ActionExecutor:
                 return []  # hand lost for a moment: hold the button
         # fingers parted, hand gone for good, or control released
         held = now - self._press_started
-        self._mouse_control.release(now)
+        if self._mouse_control.release(now) == ActionResult.FAILURE:
+            logger.warning("Mouse button release failed; will retry")
+            return []
         action = Action(
             action_type=ActionType.MOUSE_CLICK,
             action_name="mouse_click",
