@@ -78,8 +78,8 @@ npm run dev
 
 ```
 Browser (React/Vite :5173)
-  │  /api/*  →  FastAPI :8000
-  │  /ws     →  WebSocket :8765
+  │  /api/*  →  FastAPI :50800
+  │  /ws     →  WebSocket :50765
   │  /api/video/stream  →  MJPEG stream
   │
 Backend (Python)
@@ -137,7 +137,7 @@ Config file: `~/.config/cammy/config.json`
   "performance": { "tier": "auto", "target_fps": 30 },
   "detection":   { "gesture_confidence_threshold": 0.7, "max_hands": 2, "max_faces": 5 },
   "action":      { "cooldown_ms": 1000, "enabled": true },
-  "server":      { "host": "127.0.0.1", "port": 8765 },
+  "server":      { "host": "127.0.0.1", "port": 50765 },
   "camera":      { "device_index": 0 }
 }
 ```

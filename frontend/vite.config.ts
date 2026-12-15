@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-const apiTarget = `http://localhost:${process.env.CAMMY_API_PORT ?? 8000}`
+const apiTarget = `http://localhost:${process.env.CAMMY_API_PORT ?? 50800}`
 
 export default defineConfig({
   plugins: [react()],
@@ -20,7 +20,7 @@ export default defineConfig({
       },
       '/api': apiTarget,
       '/ws': {
-        target: 'ws://localhost:8765',
+        target: 'ws://localhost:50765',
         ws: true,
       },
     },

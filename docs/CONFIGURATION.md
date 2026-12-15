@@ -31,7 +31,7 @@ Configuration is stored at: `~/.config/cammy/config.json`
   },
   "server": {
     "host": "127.0.0.1",
-    "port": 8765,
+    "port": 50765,
     "ws_heartbeat_interval": 30
   },
   "camera": {
@@ -118,10 +118,10 @@ Customize which gesture triggers which action via the web interface or REST API.
 
 ```bash
 # Get current mappings
-curl http://localhost:8000/api/gestures/mapping
+curl http://localhost:50800/api/gestures/mapping
 
 # Update mapping
-curl -X POST http://localhost:8000/api/gestures/mapping \
+curl -X POST http://localhost:50800/api/gestures/mapping \
   -H "Content-Type: application/json" \
   -d '{"gesture": "pointing", "action": "volume_mute"}'
 ```
@@ -163,7 +163,7 @@ Execute shell commands:
 
 ```bash
 # Note: Requires a frame with a face
-curl -X POST http://localhost:8000/api/identities \
+curl -X POST http://localhost:50800/api/identities \
   -H "Content-Type: application/json" \
   -d '{"name": "alice", "metadata": {"note": "coworker"}}'
 ```
@@ -171,13 +171,13 @@ curl -X POST http://localhost:8000/api/identities \
 ### Delete Identity
 
 ```bash
-curl -X DELETE http://localhost:8000/api/identities/alice
+curl -X DELETE http://localhost:50800/api/identities/alice
 ```
 
 ### List Identities
 
 ```bash
-curl http://localhost:8000/api/identities
+curl http://localhost:50800/api/identities
 ```
 
 ## Reset Configuration
