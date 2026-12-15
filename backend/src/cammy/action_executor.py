@@ -909,7 +909,13 @@ class ActionExecutor:
                     with self._lock:
                         self._slow_pending.discard(name)
 
-            self._slow_actions.submit(run)
+            try:
+                self._slow_actions.submit(run)
+            except RuntimeError:
+                # Pool already shut down: the app is stopping
+                with self._lock:
+                    self._slow_pending.discard(name)
+                return ActionResult.FAILURE
             return ActionResult.SUCCESS
         else:
             # Default: keypress
@@ -928,6 +934,14 @@ class ActionExecutor:
     def disable(self) -> None:
         """Disable action execution."""
         self._enabled = False
+
+    def shutdown(self) -> None:
+        """Stop for good: no new actions, queued slow actions are cancelled.
+
+        A shell command or webhook that is already running is left to finish.
+        """
+        self._enabled = False
+        self._slow_actions.shutdown(wait=False, cancel_futures=True)
 
     # A pointing hand that vanishes for less than this keeps the cursor where
     # it is and the filter state; only a longer gap restarts the filter.
