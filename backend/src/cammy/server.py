@@ -463,7 +463,9 @@ class RestAPI:
             if not is_valid_identity_name(name):
                 raise HTTPException(status_code=400, detail="Invalid name")
             if self._face_pipeline:
-                self._face_pipeline.remove_identity(name)
+                # may wait for the face process: keep it off the event loop
+                loop = asyncio.get_event_loop()
+                await loop.run_in_executor(None, self._face_pipeline.remove_identity, name)
                 return {"status": "ok"}
             raise HTTPException(status_code=500, detail="Face pipeline not set")
 

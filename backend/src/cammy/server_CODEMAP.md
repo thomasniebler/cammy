@@ -50,6 +50,9 @@ src/cammy/server.py
 | GET | `/metrics` | Live metrics: camera `fps`, `rates` (hand/face frames per second), per-stage latency incl. `hand_end_to_end` (capture → reaction) |
 | GET | `/gestures/mapping` | Get gesture mappings |
 | POST | `/gestures/mapping` | Set gesture mapping |
+| GET | `/gestures/samples` | Taught gesture samples per gesture, whether the learned classifier is `active`, and a running `capture` |
+| POST | `/gestures/samples/{gesture}/capture` | Start recording the next frames of the first hand as examples of `gesture` (202; 422 unknown gesture / no hand pipeline) |
+| DELETE | `/gestures/samples/{gesture}` | Forget the examples of `gesture` |
 
 ## WebSocket Protocol
 
@@ -85,6 +88,7 @@ server.set_dependencies(
     identity_store=store,
     face_pipeline=fp,
     action_executor=ae,
+    hand_pipeline=hp,      # gesture sample endpoints (LearnedGestures lives in the hand pipeline)
 )
 
 # Start async
