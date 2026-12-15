@@ -586,6 +586,7 @@ class MouseControlAction:
         mode: str = "absolute",
         gain_min: float = 0.6,
         gain_max: float = 2.5,
+        tracker_params: Optional[Dict[str, float]] = None,
     ):
         """Initialize mouse control action.
 
@@ -603,6 +604,7 @@ class MouseControlAction:
                 the cursor was.
             gain_min: Relative mode: cursor movement per finger movement at rest.
             gain_max: Relative mode: the same at ``RELATIVE_FAST_SPEED`` and above.
+            tracker_params: Overrides for ``FingerTracker`` (unknown keys are ignored)
         """
         self._relative = mode == "relative"
         self._gain_min = gain_min
@@ -612,7 +614,7 @@ class MouseControlAction:
         self._margin = min(max(margin, 0.0), 0.45)
         self._lookahead_s = max(lookahead_ms, 0.0) / 1000.0
         self._last_pixel: Optional[Tuple[int, int]] = None
-        self._tracker = FingerTracker()
+        self._tracker = FingerTracker(**self._valid_tracker_params(tracker_params))
         # Where the cursor was lately, to press where the finger was before the
         # pinch moved it (see press())
         self._history: Deque[Tuple[float, float, float]] = deque(maxlen=90)
@@ -658,6 +660,18 @@ class MouseControlAction:
         if self._screen_size is None and self._pyautogui:
             self._screen_size = self._pyautogui.size()
         return self._screen_size or (1920, 1080)
+
+    @staticmethod
+    def _valid_tracker_params(params: Optional[Dict[str, float]]) -> Dict[str, float]:
+        import inspect
+
+        if not params:
+            return {}
+        allowed = set(inspect.signature(FingerTracker.__init__).parameters) - {"self"}
+        unknown = set(params) - allowed
+        if unknown:
+            logger.warning(f"Ignoring unknown tracker parameters: {sorted(unknown)}")
+        return {k: v for k, v in params.items() if k in allowed}
 
     def _to_active(self, value: float) -> float:
         """Stretch the usable part of the frame (inside the margin) to 0-1."""
@@ -920,6 +934,7 @@ class ActionExecutor:
         pointer_mode: str = "absolute",
         pointer_gain_min: float = 0.6,
         pointer_gain_max: float = 2.5,
+        tracker_params: Optional[Dict[str, float]] = None,
     ):
         """Initialize action executor.
 
@@ -938,6 +953,7 @@ class ActionExecutor:
             pointer_mode: "absolute" or "relative" (see MouseControlAction)
             pointer_gain_min: Relative mode gain at rest
             pointer_gain_max: Relative mode gain at high finger speed
+            tracker_params: Overrides for the fingertip tracker
         """
         self._mapper = mapper or ActionMapper()
         self._cooldown_ms = cooldown_ms
@@ -951,6 +967,7 @@ class ActionExecutor:
             mode=pointer_mode,
             gain_min=pointer_gain_min,
             gain_max=pointer_gain_max,
+            tracker_params=tracker_params,
         )
         self._last_pointing_time = 0.0
         self._engage_gate = engage_gate
@@ -1361,6 +1378,7 @@ def create_action_executor(
     pointer_mode: str = "absolute",
     pointer_gain_min: float = 0.6,
     pointer_gain_max: float = 2.5,
+    tracker_params: Optional[Dict[str, float]] = None,
 ) -> ActionExecutor:
     """Factory to create action executor.
 
@@ -1378,6 +1396,7 @@ def create_action_executor(
         pointer_mode: "absolute" or "relative"
         pointer_gain_min: Relative mode gain at rest
         pointer_gain_max: Relative mode gain at high finger speed
+        tracker_params: Overrides for the fingertip tracker
 
     Returns:
         ActionExecutor instance
@@ -1396,4 +1415,5 @@ def create_action_executor(
         pointer_mode=pointer_mode,
         pointer_gain_min=pointer_gain_min,
         pointer_gain_max=pointer_gain_max,
+        tracker_params=tracker_params,
     )

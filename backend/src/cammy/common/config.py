@@ -77,6 +77,9 @@ class ActionConfig:
     # (negative inverts the direction).
     scroll_gesture: str = "peace"
     scroll_gain: float = 30.0
+    # Overrides for the fingertip tracker (see FingerTracker; written by
+    # `python -m cammy.tools.tune_pointer --write-config`), e.g. {"accel_rest": 0.6}
+    tracker: Dict[str, float] = field(default_factory=dict)
     require_engage: bool = True
     engage_gesture: str = "open_palm"
     disengage_gesture: str = "fist"

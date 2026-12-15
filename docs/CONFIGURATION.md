@@ -62,6 +62,13 @@ Speed-related settings:
   the cursor gets jittery. The fingertip goes through a Kalman tracker
   (`common/trajectory.py`) that ignores single glitch frames and keeps gliding
   along the finger's path for up to 0.3 s when the hand is lost.
+- `action.tracker` (default `{}`): overrides for the fingertip tracker parameters
+  (`meas_noise`, `accel_rest`, `accel_move`, `still_speed`, `move_speed`,
+  `gate_dist`, ...). Don't write it by hand: record a session and run
+  `task tune-pointer -- run.csv` (add `--write-config` to store the result). The
+  tool replays the recording through the tracker, scores jitter at rest and lag in
+  motion against a non-causal smoothing of the same data, and searches for better
+  parameters. It needs a minute or two of steady pointing to say anything useful.
 - `CAMMY_POINTER_LOG=/path/file.csv` (environment variable): record the raw
   fingertip stream (`t,x,y`; empty x/y = finger not seen) for offline tuning.
   With `CAMMY_RECORD_VIDEO=1` as well, the camera frames are saved next to it
