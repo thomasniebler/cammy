@@ -23,6 +23,43 @@ def debug(active=True, status="ok", button=False):
     return {"type": "pointer_debug", "active": active, "status": status, "button": button}
 
 
+class TestExecutorFeedbackMessages(unittest.TestCase):
+    def _engaged_executor(self):
+        from cammy.common.engage import EngageGate
+
+        gate = EngageGate()
+        gate.engaged = True
+        ex = ActionExecutor(engage_gate=gate)
+        events = []
+        ex.set_on_action_executed(events.append)
+        return ex, events
+
+    def test_engaged_without_a_track_reports_no_track_once(self):
+        ex, events = self._engaged_executor()
+        for _ in range(5):
+            ex.execute([])
+        inactive = [e for e in events if e["type"] == "pointer_debug" and not e["active"]]
+        self.assertEqual(len(inactive), 1)
+        fb = FeedbackState()
+        fb.update(state(True))
+        self.assertEqual(fb.update(inactive[0])["state"], "lost")  # "point a finger", not green
+
+    def test_disabling_releases_the_engagement_for_the_hud(self):
+        ex, events = self._engaged_executor()
+        ex.disable()
+        self.assertFalse(ex.engaged)
+        self.assertEqual(events[-1], {"type": "pointer_state", "engaged": False, "progress": 0.0})
+        fb = FeedbackState()
+        fb.update(state(True))
+        self.assertEqual(fb.update(events[-1])["state"], "released")
+
+    def test_disabling_the_mouse_control_releases_the_engagement_too(self):
+        ex, events = self._engaged_executor()
+        ex.disable_mouse_control()
+        self.assertFalse(ex.engaged)
+        self.assertFalse(events[-1]["engaged"])
+
+
 class TestFeedbackState(unittest.TestCase):
     def test_hold_progress_then_engaged_then_released(self):
         fs = FeedbackState()
