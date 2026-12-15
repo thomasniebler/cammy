@@ -463,6 +463,7 @@ def create_camera_capture(
     width: int = 640,
     height: int = 480,
     metrics: Optional[SystemMetrics] = None,
+    keep_framerate: bool = True,
 ) -> CameraCapture:
     """Factory function to create camera capture.
 
@@ -472,11 +473,13 @@ def create_camera_capture(
         width: Requested frame width
         height: Requested frame height
         metrics: Shared system metrics
+        keep_framerate: Do not let auto exposure lower the frame rate in dim light
 
     Returns:
         Configured CameraCapture instance
     """
     config = CameraConfig(
-        device_index=device_index, fps=target_fps, width=width, height=height
+        device_index=device_index, fps=target_fps, width=width, height=height,
+        keep_framerate=keep_framerate,
     )
     return CameraCapture(config, metrics=metrics)
