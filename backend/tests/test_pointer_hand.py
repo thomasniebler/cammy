@@ -91,10 +91,14 @@ class TestSinglePointerHand(unittest.TestCase):
         self.ex.execute([hand((0.4, 0.4))])
         self.assertEqual(self.mouse.moves, [(0.4, 0.4)])
 
-
-if __name__ == "__main__":
-    unittest.main()
-
+    def test_an_ignored_hands_pinch_does_not_keep_the_button_down(self):
+        a, b = (0.35, 0.42), (0.60, 0.40)
+        pinch = GestureType.OK_SIGN
+        self.ex.execute([hand(a, pinch, 0.95), hand(b, pinch, 0.80)])
+        self.assertTrue(self.mouse.button_down)
+        # the driving (tracked) hand opens into pointing while the other keeps pinching
+        self.ex.execute([hand(a, GestureType.POINTING, 0.95), hand(b, pinch, 0.80)])
+        self.assertFalse(self.mouse.button_down)
 
 class TestPointerDebugMessages(unittest.TestCase):
     def test_debug_state_is_sent_while_pointing_and_ended_once(self):
@@ -115,3 +119,7 @@ class TestPointerDebugMessages(unittest.TestCase):
         ex.execute([])
         ended = [e for e in events if e["type"] == "pointer_debug" and not e["active"]]
         self.assertEqual(len(ended), 1)  # once, not every frame
+
+
+if __name__ == "__main__":
+    unittest.main()

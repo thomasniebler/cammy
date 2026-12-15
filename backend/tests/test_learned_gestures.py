@@ -55,6 +55,59 @@ class TestFeatures(unittest.TestCase):
         self.assertGreater(float(np.linalg.norm(a - b)), 0.5)
 
 
+class TestThumbDirection(unittest.TestCase):
+    def _taught(self, tmp):
+        """Teach thumbs_up (a fist with the thumb up) and a pointing hand."""
+        lg = LearnedGestures(Path(tmp) / "s.json", min_samples=10)
+        rnd = random.Random(1)
+        for _ in range(12):
+            lg.add_sample("thumbs_up", make_hand("fist", rnd))
+            lg.add_sample("pointing", make_hand("point", rnd))
+        return lg
+
+    def test_upside_down_thumb_is_thumbs_down_even_if_only_up_was_taught(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lg = self._taught(tmp)
+            self.assertEqual(lg.predict(make_hand("fist", angle=0.0))[0], GestureType.THUMBS_UP)
+            self.assertEqual(lg.predict(make_hand("fist", angle=math.pi))[0], GestureType.THUMBS_DOWN)
+
+    def test_other_gestures_are_untouched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lg = self._taught(tmp)
+            self.assertEqual(lg.predict(make_hand("point", angle=math.pi))[0], GestureType.POINTING)
+
+
+class TestAtomicState(unittest.TestCase):
+    def test_predicting_while_another_thread_clears_never_raises(self):
+        import threading
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lg = LearnedGestures(Path(tmp) / "s.json", min_samples=10)
+            rnd = random.Random(2)
+            for _ in range(12):
+                lg.add_sample("pointing", make_hand("point", rnd))
+                lg.add_sample("fist", make_hand("fist", rnd))
+            errors, stop = [], threading.Event()
+
+            def predict():
+                hand = make_hand("point", noise=0.0)
+                while not stop.is_set():
+                    try:
+                        lg.predict(hand)
+                    except Exception as e:  # pragma: no cover
+                        errors.append(e)
+
+            th = threading.Thread(target=predict)
+            th.start()
+            for _ in range(15):
+                lg.clear("fist")
+                for _ in range(12):
+                    lg.add_sample("fist", make_hand("fist", rnd))
+            stop.set()
+            th.join()
+        self.assertEqual(errors, [])
+
+
 class TestLearned(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()

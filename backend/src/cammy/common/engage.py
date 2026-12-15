@@ -65,6 +65,8 @@ class EngageGate:
         hold_s = self._disengage_hold_s if self.engaged else self._engage_hold_s
 
         if target in seen:
+            if self._hold_start is not None and now - self._hold_last_seen > self._gap_s:
+                self._hold_start = None  # the gesture was gone too long: a new hold begins
             if self._hold_start is None:
                 self._hold_start = now
             self._hold_last_seen = now

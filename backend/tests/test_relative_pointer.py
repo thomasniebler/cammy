@@ -89,6 +89,12 @@ class TestRelativeMode(unittest.TestCase):
         self.assertGreater(log[-1][0], 800)
         self.assertAlmostEqual(log[-1][1], 700, delta=3)
 
+    def test_a_press_in_the_acquiring_frame_lands_on_the_real_cursor(self):
+        action, log = make(start=(321, 654))
+        action.move(0.5, 0.5, timestamp=5.0)  # acquire
+        action.press(0.15, timestamp=5.0)  # pinch in the same frame
+        self.assertEqual(log, [(321, 654)])  # pressed (re-placed) where the physical cursor is
+
     def test_clamped_to_the_screen(self):
         action, log = make(start=(990, 500), gain_min=1.0, gain_max=1.0)
         sweep(action, 0.5, 0.0, 15)

@@ -269,8 +269,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print("\ndefaults  ", _fmt(base))
     params, score = tune(runs, args.trials, args.motion_weight)
     print("best found", _fmt(score))
-    gain = 100 * (1 - score.cost(args.motion_weight) / base.cost(args.motion_weight))
-    print(f"cost {gain:+.1f} % vs defaults\n")
+    base_cost = base.cost(args.motion_weight)
+    if base_cost > 0:
+        gain = 100 * (1 - score.cost(args.motion_weight) / base_cost)
+        print(f"cost {gain:+.1f} % vs defaults\n")
+    else:  # a recording without any jitter: nothing to improve on
+        print("cost: defaults are already perfect on this recording (0 error)\n")
     rounded = {k: round(v, 4) for k, v in params.items()}
     print('"tracker":', json.dumps(rounded, indent=2))
 
