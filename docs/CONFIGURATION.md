@@ -74,6 +74,13 @@ Speed-related settings:
   are reserved for this and do not trigger their mapped actions (by default
   open palm = play, fist = pause); pick other gestures here if you need those, or
   set `require_engage` to `false` to get the old always-on behaviour.
+- `action.pointer_mode` (default `absolute`): `absolute` puts the cursor where the
+  finger is in the camera frame. `relative` works like a touchpad: the cursor moves
+  by the finger's movement, scaled by `action.pointer_gain_min` (default `0.6`,
+  slow movements, precise) up to `action.pointer_gain_max` (`2.5`, fast flicks that
+  cross the screen). Lifting the hand away and pointing again (or re-engaging)
+  continues from where the cursor really is, so you can reposition your hand like
+  lifting a finger off a touchpad. The backend must be restarted after changing it.
 - **Pinch = left mouse button.** Touch thumb tip to index tip (measured relative to
   hand size, with separate close/open thresholds so it does not flicker): a short
   pinch clicks, a held pinch drags, and parting the fingers releases. The button

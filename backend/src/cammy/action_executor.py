@@ -482,6 +482,20 @@ class HyprlandPointer:
             sock.sendall(command.encode())
             return sock.recv(256).decode().strip() == "ok"
 
+    def cursor_pos(self) -> Optional[Tuple[int, int]]:
+        """Current cursor position on the mapped monitor (None if unknown)."""
+        import socket
+
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+                sock.settimeout(1.0)
+                sock.connect(self._sock_path)
+                sock.sendall(b"j/cursorpos")
+                data = json.loads(sock.recv(256).decode())
+            return int(data["x"]) - self.origin[0], int(data["y"]) - self.origin[1]
+        except Exception:
+            return None
+
     def move_to(self, x: int, y: int) -> bool:
         return self._dispatch(f"dispatch movecursor {self.origin[0] + x} {self.origin[1] + y}")
 
@@ -565,7 +579,14 @@ class MouseControlAction:
     right moves the cursor right, matching the typical mirrored camera preview.
     """
 
-    def __init__(self, margin: float = 0.12, lookahead_ms: float = 20.0):
+    def __init__(
+        self,
+        margin: float = 0.12,
+        lookahead_ms: float = 20.0,
+        mode: str = "absolute",
+        gain_min: float = 0.6,
+        gain_max: float = 2.5,
+    ):
         """Initialize mouse control action.
 
         Args:
@@ -575,7 +596,19 @@ class MouseControlAction:
             lookahead_ms: How far ahead of the tracked finger the cursor is put,
                 to cancel camera-to-cursor delay (0 = off). More than ~40 ms
                 makes the cursor jittery.
+            mode: "absolute" puts the cursor where the finger is in the frame.
+                "relative" moves it by the finger's movement, like a touchpad:
+                slow movements are scaled down (precise), fast ones up (reach
+                the whole screen), and a re-engaged hand continues from where
+                the cursor was.
+            gain_min: Relative mode: cursor movement per finger movement at rest.
+            gain_max: Relative mode: the same at ``RELATIVE_FAST_SPEED`` and above.
         """
+        self._relative = mode == "relative"
+        self._gain_min = gain_min
+        self._gain_max = gain_max
+        self._rel_pos: Optional[Tuple[float, float]] = None
+        self._rel_prev: Optional[Tuple[float, float, float]] = None  # x, y, t
         self._margin = min(max(margin, 0.0), 0.45)
         self._lookahead_s = max(lookahead_ms, 0.0) / 1000.0
         self._last_pixel: Optional[Tuple[int, int]] = None
@@ -679,6 +712,8 @@ class MouseControlAction:
             return ActionResult.SKIP
         now = time.monotonic() if now is None else now
         screen_w, screen_h = self._get_screen_size()
+        if self._relative:
+            return self._move_relative(target, now, screen_w, screen_h)
         abs_x = self._to_active(target[0]) * screen_w
         abs_y = self._to_active(target[1]) * screen_h
 
@@ -701,6 +736,66 @@ class MouseControlAction:
         self._history.append((now, screen_x, screen_y))
         self._cursor = (screen_x, screen_y)
         return self._send_cursor(screen_x, screen_y)
+
+    # Finger speed (frame units/s) at which the relative gain reaches its maximum
+    RELATIVE_FAST_SPEED = 1.5
+
+    def _read_cursor(self, screen_w: int, screen_h: int) -> Tuple[float, float]:
+        """The real cursor position (screen centre if it cannot be read)."""
+        pos = None
+        try:
+            if self._hypr:
+                pos = self._hypr.cursor_pos()
+            elif self._pyautogui:
+                pos = tuple(self._pyautogui.position())
+        except Exception:
+            pos = None
+        if pos is None:
+            return screen_w / 2.0, screen_h / 2.0
+        return float(pos[0]), float(pos[1])
+
+    def _gain(self, speed: float) -> float:
+        """Touchpad-like acceleration: low gain when slow, high when fast."""
+        s = min(max(speed / self.RELATIVE_FAST_SPEED, 0.0), 1.0)
+        s = s * s * (3 - 2 * s)  # smoothstep
+        return self._gain_min + (self._gain_max - self._gain_min) * s
+
+    # A relative move after a pause this long is a new acquisition: the hand has been repositioned
+    # in the meantime, and the difference to the old sample is not cursor motion
+    REL_GAP_S = 0.5
+
+    def _move_relative(
+        self, target: Tuple[float, float], now: float, screen_w: int, screen_h: int
+    ) -> ActionResult:
+        prev = self._rel_prev
+        self._rel_prev = (target[0], target[1], now)
+        if prev is not None and now - prev[2] > self.REL_GAP_S:
+            prev = None  # the finger was away for a while (the tracker starts a new track too)
+        if prev is None or self._rel_pos is None:
+            # (Re)acquired: continue from wherever the cursor really is
+            self._rel_pos = self._read_cursor(screen_w, screen_h)
+            # A press in this very frame (pinch right after acquiring) must land where the real
+            # cursor is: seed the position and its history, without sending a move
+            x, y = int(self._rel_pos[0]), int(self._rel_pos[1])
+            self._cursor = (x, y)
+            self._history.clear()
+            self._history.append((now, x, y))
+            return ActionResult.SUCCESS
+        if self.button_down and now - self._press_time < self.PRESS_SETTLE_S:
+            # hold still while the press settles; keep recording where the cursor is, so a
+            # lag-compensated press right after a release finds the held position in the history
+            self._history.append((now, int(self._rel_pos[0]), int(self._rel_pos[1])))
+            return ActionResult.SUCCESS
+        span = 1.0 - 2.0 * self._margin
+        dfx, dfy = target[0] - prev[0], target[1] - prev[1]
+        speed = math.hypot(dfx, dfy) / max(now - prev[2], 1.0 / 120.0)
+        gain = self._gain(speed)
+        x = min(max(self._rel_pos[0] + dfx / span * screen_w * gain, 0.0), screen_w - 1.0)
+        y = min(max(self._rel_pos[1] + dfy / span * screen_h * gain, 0.0), screen_h - 1.0)
+        self._rel_pos = (x, y)
+        self._history.append((now, int(x), int(y)))
+        self._cursor = (int(x), int(y))
+        return self._send_cursor(int(x), int(y))
 
     def _send_cursor(self, screen_x: int, screen_y: int) -> ActionResult:
         if (screen_x, screen_y) == self._last_pixel:
@@ -765,6 +860,8 @@ class MouseControlAction:
         self._offset_pending = True
         self._press_pos = (float(x), float(y))
         self._cursor = (x, y)
+        if self._relative:
+            self._rel_pos = (float(x), float(y))
         return ActionResult.SUCCESS
 
     def release(self, timestamp: Optional[float] = None) -> ActionResult:
@@ -827,6 +924,7 @@ class MouseControlAction:
         self._tracker.reset()
         self._last_pixel = None
         self._history.clear()
+        self._rel_prev = None
 
 
 class ActionExecutor:
@@ -843,6 +941,9 @@ class ActionExecutor:
         press_lag_ms: float = 150.0,
         scroll_gesture: Optional[GestureType] = GestureType.PEACE,
         scroll_gain: float = 30.0,
+        pointer_mode: str = "absolute",
+        pointer_gain_min: float = 0.6,
+        pointer_gain_max: float = 2.5,
     ):
         """Initialize action executor.
 
@@ -858,6 +959,9 @@ class ActionExecutor:
             scroll_gesture: Gesture that scrolls with vertical hand movement (None = off)
             scroll_gain: Wheel steps per camera-frame height of hand movement
                 (negative inverts the direction)
+            pointer_mode: "absolute" or "relative" (see MouseControlAction)
+            pointer_gain_min: Relative mode gain at rest
+            pointer_gain_max: Relative mode gain at high finger speed
         """
         self._mapper = mapper or ActionMapper()
         self._cooldown_ms = cooldown_ms
@@ -865,7 +969,13 @@ class ActionExecutor:
         self._key_press = KeyPressAction()
         self._webhook = WebhookAction()
         self._shell = ShellAction()
-        self._mouse_control = MouseControlAction(margin=pointer_margin, lookahead_ms=pointer_lookahead_ms)
+        self._mouse_control = MouseControlAction(
+            margin=pointer_margin,
+            lookahead_ms=pointer_lookahead_ms,
+            mode=pointer_mode,
+            gain_min=pointer_gain_min,
+            gain_max=pointer_gain_max,
+        )
         self._last_pointing_time = 0.0
         self._engage_gate = engage_gate
         self._press_lag_s = press_lag_ms / 1000.0
@@ -1305,6 +1415,9 @@ def create_action_executor(
     press_lag_ms: float = 150.0,
     scroll_gesture: Optional[GestureType] = GestureType.PEACE,
     scroll_gain: float = 30.0,
+    pointer_mode: str = "absolute",
+    pointer_gain_min: float = 0.6,
+    pointer_gain_max: float = 2.5,
 ) -> ActionExecutor:
     """Factory to create action executor.
 
@@ -1319,6 +1432,9 @@ def create_action_executor(
         press_lag_ms: Press the button where the cursor was this long ago
         scroll_gesture: Gesture that scrolls (None = off)
         scroll_gain: Wheel steps per frame height of hand movement
+        pointer_mode: "absolute" or "relative"
+        pointer_gain_min: Relative mode gain at rest
+        pointer_gain_max: Relative mode gain at high finger speed
 
     Returns:
         ActionExecutor instance
@@ -1334,4 +1450,7 @@ def create_action_executor(
         press_lag_ms=press_lag_ms,
         scroll_gesture=scroll_gesture,
         scroll_gain=scroll_gain,
+        pointer_mode=pointer_mode,
+        pointer_gain_min=pointer_gain_min,
+        pointer_gain_max=pointer_gain_max,
     )
