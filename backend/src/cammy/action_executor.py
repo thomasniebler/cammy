@@ -626,6 +626,7 @@ class MouseControlAction:
         self._cursor = (0.0, 0.0)
         self.button_down = False
         self._press_time = 0.0
+        self._offset_pending = False  # a press happened and the offset has not been set yet
         self._press_pos = (0.0, 0.0)
         # Opt-in recording of the raw fingertip stream (t,x,y per line; x already
         # mirrored) to tune the tracker on real finger paths offline.
@@ -753,9 +754,11 @@ class MouseControlAction:
         abs_x = self._to_active(target[0]) * screen_w
         abs_y = self._to_active(target[1]) * screen_h
 
-        if self.button_down and now - self._press_time < self.PRESS_SETTLE_S:
-            # Settling: keep the cursor on the press position, whatever the finger does
+        if self.button_down and (self._offset_pending or now - self._press_time < self.PRESS_SETTLE_S):
+            # Settling: keep the cursor on the press position, whatever the finger does. The very
+            # first frame after a press always counts (it may arrive later than the settle time).
             self._offset = (self._press_pos[0] - abs_x, self._press_pos[1] - abs_y)
+            self._offset_pending = False
         elif not self.button_down and (self._offset[0] or self._offset[1]):
             fade = math.exp(-max(now - self._offset_time, 0.0) / self.OFFSET_FADE_S)
             self._offset = (self._offset[0] * fade, self._offset[1] * fade)
@@ -891,6 +894,7 @@ class MouseControlAction:
             return ActionResult.FAILURE
         self.button_down = True
         self._press_time = now
+        self._offset_pending = True
         self._press_pos = (float(x), float(y))
         self._cursor = (x, y)
         if self._relative:
