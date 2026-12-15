@@ -680,6 +680,8 @@ class ActionExecutor:
         # Shell commands and webhooks can take seconds; they must never stall
         # the hand-tracking loop that calls execute().
         self._slow_actions = ThreadPoolExecutor(max_workers=2, thread_name_prefix="SlowAction")
+        # Names of slow actions that are queued or running (at most one each)
+        self._slow_pending: set = set()
 
         # Debounce tracking
         self._last_action_time: Dict[str, float] = {}
@@ -837,10 +839,27 @@ class ActionExecutor:
         cmd_type = config.command_type
 
         if cmd_type in ("webhook", "shell"):
-            # Fire and forget: the handler logs its own failures. The per-action
-            # cooldown keeps the backlog bounded.
+            # Fire and forget: the handler logs its own failures. An action
+            # that is still queued or running is not submitted again, so a
+            # command slower than its cooldown cannot pile up a backlog.
             handler = self._webhook if cmd_type == "webhook" else self._shell
-            self._slow_actions.submit(handler.execute, config.payload)
+            name = config.action_name
+            with self._lock:
+                if name in self._slow_pending:
+                    logger.debug(f"{name} still running, not started again")
+                    return ActionResult.FAILURE
+                self._slow_pending.add(name)
+
+            def run() -> None:
+                try:
+                    # Actions may have been disabled while this one was queued
+                    if self._enabled:
+                        handler.execute(config.payload)
+                finally:
+                    with self._lock:
+                        self._slow_pending.discard(name)
+
+            self._slow_actions.submit(run)
             return ActionResult.SUCCESS
         else:
             # Default: keypress

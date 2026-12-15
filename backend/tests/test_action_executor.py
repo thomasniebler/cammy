@@ -336,6 +336,62 @@ class TestSlowActionsDoNotBlock(unittest.TestCase):
         self.assertLess(_time.perf_counter() - started, 0.3)
         self.assertEqual(result, ActionResult.SUCCESS)
 
+    def _counting_executor(self, duration):
+        import threading
+        import time as _time
+
+        executor = ActionExecutor()
+        runs = []
+        release = threading.Event()
+
+        class SlowShell:
+            def execute(self, payload):
+                runs.append(payload)
+                release.wait(duration)
+                return ActionResult.SUCCESS
+
+        executor._shell = SlowShell()
+        config = ActionConfig(
+            action_type=ActionType.SHELL,
+            action_name="slow",
+            payload={"command": "x"},
+            command_type="shell",
+        )
+
+        def wait_idle():
+            deadline = _time.time() + 2
+            while executor._slow_pending and _time.time() < deadline:
+                _time.sleep(0.01)
+
+        return executor, config, runs, release, wait_idle
+
+    def test_running_action_is_not_queued_again(self):
+        executor, config, runs, release, wait_idle = self._counting_executor(2)
+        self.assertEqual(executor._execute_action(config), ActionResult.SUCCESS)
+        for _ in range(5):  # gesture held while the command is still running
+            self.assertEqual(executor._execute_action(config), ActionResult.FAILURE)
+        release.set()
+        wait_idle()
+        self.assertEqual(len(runs), 1)
+        # Finished: it may run again
+        self.assertEqual(executor._execute_action(config), ActionResult.SUCCESS)
+        wait_idle()
+        self.assertEqual(len(runs), 2)
+
+    def test_queued_action_is_dropped_after_disable(self):
+        import threading
+
+        executor, config, runs, release, wait_idle = self._counting_executor(0)
+        gate = threading.Event()
+        # Occupy both workers so the action has to wait in the queue
+        for _ in range(2):
+            executor._slow_actions.submit(gate.wait, 2)
+        executor._execute_action(config)
+        executor.disable()
+        gate.set()
+        wait_idle()
+        self.assertEqual(runs, [])
+
 
 class TestActionExecutorMouseControl(unittest.TestCase):
     """Tests for mouse control integration in ActionExecutor."""

@@ -171,4 +171,6 @@ ShellAction
 
 Shell commands and webhooks run on a small thread pool (`ActionExecutor._slow_actions`),
 not on the hand-tracking thread that calls `execute()`. They are reported as executed
-once dispatched; failures are logged by the handler.
+once dispatched; failures are logged by the handler. An action that is still queued or
+running is not started again (no backlog when a command is slower than its cooldown), and
+a queued action is dropped if actions get disabled before it starts.
