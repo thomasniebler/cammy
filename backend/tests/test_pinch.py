@@ -146,6 +146,27 @@ class TestExecutorPinch(unittest.TestCase):
         self.step([], dt=0.1)
         self.assertTrue(self.mouse.button_down)
 
+    def _left_peace(self):
+        return DetectedHand(
+            gesture=PEACE, gesture_confidence=0.9, hand_type=HandType.LEFT, landmarks=landmarks((0.2, 0.5)),
+        )
+
+    def test_brief_loss_of_the_pinching_hand_holds_the_button_while_another_hand_is_visible(self):
+        self.step([hand(PINCH), self._left_peace()])
+        self.step([self._left_peace()], dt=0.05)  # only the right (pinching) hand vanished
+        self.assertTrue(self.mouse.button_down)
+        self.assertEqual(self.kinds().count("release"), 0)
+
+    def test_the_pinching_hand_lost_for_good_releases_even_with_another_hand_visible(self):
+        self.step([hand(PINCH), self._left_peace()])
+        self.step([self._left_peace()], dt=0.5)
+        self.assertFalse(self.mouse.button_down)
+
+    def test_an_opened_pinching_hand_releases_at_once_even_with_another_hand_visible(self):
+        self.step([hand(PINCH), self._left_peace()])
+        self.step([hand(POINT), self._left_peace()], dt=0.03)  # right hand still there, fingers parted
+        self.assertFalse(self.mouse.button_down)
+
     def test_lost_hand_releases_after_grace(self):
         self.step([hand(PINCH)])
         self.step([], dt=0.5)
