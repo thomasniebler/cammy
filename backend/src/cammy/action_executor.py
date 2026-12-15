@@ -911,6 +911,12 @@ class MouseControlAction:
         if prev is None or self._rel_pos is None:
             # (Re)acquired: continue from wherever the cursor really is
             self._rel_pos = self._read_cursor(screen_w, screen_h)
+            # A press in this very frame (pinch right after acquiring) must land where the real
+            # cursor is: seed the position and its history, without sending a move
+            x, y = int(self._rel_pos[0]), int(self._rel_pos[1])
+            self._cursor = (x, y)
+            self._history.clear()
+            self._history.append((now, x, y))
             return ActionResult.SUCCESS
         if self.button_down and now - self._press_time < self.PRESS_SETTLE_S:
             return ActionResult.SUCCESS  # hold still while the press settles
@@ -991,16 +997,22 @@ class MouseControlAction:
         """Release the left button (no-op if it is not down)."""
         if not self.button_down:
             return ActionResult.SKIP
-        self.button_down = False  # even if the release fails: never think it is held
         self._offset_time = time.monotonic() if timestamp is None else timestamp
         try:
             if self._hypr:
-                return ActionResult.SUCCESS if self._hypr.button(False) else ActionResult.FAILURE
-            self._pyautogui.mouseUp()
-            return ActionResult.SUCCESS
+                ok = self._hypr.button(False)
+            else:
+                self._pyautogui.mouseUp()
+                ok = True
         except Exception as e:
             logger.error(f"Mouse release failed: {e}")
-            return ActionResult.FAILURE
+            ok = False
+        # Only a successful release clears the held state; after a failure the next
+        # release()/cleanup call retries, so the desktop is not left dragging.
+        if ok:
+            self.button_down = False
+            return ActionResult.SUCCESS
+        return ActionResult.FAILURE
 
     def scroll(self, steps: int) -> ActionResult:
         """Scroll the wheel by whole steps (positive = up)."""
@@ -1123,6 +1135,8 @@ class ActionExecutor:
 
         # Callback called after each successful action
         self._on_action_executed: Optional[Callable[[Dict[str, Any]], None]] = None
+        self._notified_progress = 0.0
+        self._notified_at = 0.0
 
     def monitor_info(self) -> Dict[str, Any]:
         return self._mouse_control.monitor_info()
@@ -1167,12 +1181,15 @@ class ActionExecutor:
         """
         self._update_engagement(hands)
         pointer_active = self._pointer_active
-        released = self._release_if_lost(hands, pointer_active)
+        # One hand drives the pointer; only its gesture decides whether the button stays down
+        pointer_hand = self._select_pointer_hand(hands) if pointer_active else None
+        released = self._release_if_lost(hands, pointer_active, pointer_hand)
 
         if not self._enabled or not hands:
             # Reset mouse smoothing when no hands are visible
             if pointer_active:
                 self._pointer_lost()
+            self._scroll_last_y, self._scroll_acc = None, 0.0  # a returning hand starts afresh
             self._emit_pointer_debug(pointer_active)
             return list(released)
 
@@ -1185,7 +1202,6 @@ class ActionExecutor:
             self._pointer_lost()
 
         scrolled = False
-        pointer_hand = self._select_pointer_hand(hands) if pointer_active else None
         for hand in hands:
             gesture = hand.gesture
             if gesture == GestureType.UNKNOWN or gesture == GestureType.NONE:
@@ -1364,13 +1380,15 @@ class ActionExecutor:
         self._enabled = True
 
     def disable(self) -> None:
-        """Disable action execution."""
+        """Disable action execution (a held mouse button is released)."""
         self._enabled = False
+        self._mouse_control.release()
+        self._mouse_control.reset_smoothing()
 
     @property
     def _pointer_active(self) -> bool:
         """Pointer control is on, and (if a gate is set) engaged."""
-        return self._mouse_enabled and (
+        return self._enabled and self._mouse_enabled and (
             self._engage_gate is None or self._engage_gate.engaged
         )
 
@@ -1383,14 +1401,20 @@ class ActionExecutor:
         gate = self._engage_gate
         if gate is None or not self._mouse_enabled:
             return
-        changed = gate.update([h.gesture for h in hands], time.monotonic())
+        now = time.monotonic()
+        changed = gate.update([h.gesture for h in hands], now)
         if changed:
             logger.info("Pointer control %s", "engaged" if gate.engaged else "released")
             if not gate.engaged:
                 self._mouse_control.reset_smoothing()
             self._notify_pointer_state()
-        elif gate.progress > 0 and self._on_action_executed is not None:
-            # A hold is running: let the UI show it (cheap, only while holding)
+        elif self._on_action_executed is not None and (
+            gate.progress > 0
+            or gate.progress != self._notified_progress
+            or now - self._notified_at >= self.POINTER_STATE_HEARTBEAT_S
+        ):
+            # Show a running hold, tell the UI when it was cancelled (progress back to 0), and
+            # repeat the state now and then so a UI that just connected or reloaded catches up
             self._notify_pointer_state()
 
     def _emit_pointer_debug(self, pointer_active: bool) -> None:
@@ -1415,9 +1439,14 @@ class ActionExecutor:
         except Exception as e:
             logger.warning(f"callback failed: {e}")
 
+    # The pointer state is repeated this often even when nothing changed
+    POINTER_STATE_HEARTBEAT_S = 1.0
+
     def _notify_pointer_state(self) -> None:
         if self._on_action_executed is None or self._engage_gate is None:
             return
+        self._notified_progress = self._engage_gate.progress
+        self._notified_at = time.monotonic()
         try:
             self._on_action_executed({
                 "type": "pointer_state",
@@ -1430,19 +1459,26 @@ class ActionExecutor:
     # A pinch that is not seen for this long is released (hand lost mid-drag)
     PINCH_LOST_GRACE_S: float = 0.3
 
-    def _release_if_lost(self, hands: List[DetectedHand], pointer_active: bool) -> List[Action]:
+    def _release_if_lost(
+        self,
+        hands: List[DetectedHand],
+        pointer_active: bool,
+        pointer_hand: Optional[DetectedHand] = None,
+    ) -> List[Action]:
         """Let go of the mouse button when the pinch is over or control is lost."""
         if not self._mouse_control.button_down:
             return []
         now = time.monotonic()
         if pointer_active:
-            if any(h.gesture == GestureType.OK_SIGN for h in hands):
-                return []  # still pinching
+            if pointer_hand is not None and pointer_hand.gesture == GestureType.OK_SIGN:
+                return []  # the driving hand is still pinching (another hand's pinch does not count)
             if not hands and now - self._last_pinch_time <= self.PINCH_LOST_GRACE_S:
                 return []  # hand lost for a moment: hold the button
         # fingers parted, hand gone for good, or control released
         held = now - self._press_started
-        self._mouse_control.release(now)
+        if self._mouse_control.release(now) == ActionResult.FAILURE:
+            logger.warning("Mouse button release failed; will retry")
+            return []
         action = Action(
             action_type=ActionType.MOUSE_CLICK,
             action_name="mouse_click",
