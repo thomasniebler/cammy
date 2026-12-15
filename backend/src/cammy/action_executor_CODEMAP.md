@@ -40,11 +40,25 @@ src/cammy/action_executor.py
 ## Data Flow
 
 ```
-[DetectedHand]
+[DetectedHand list]
      │
-     ├─ POINTING gesture → MouseControlAction.move(landmark[8].x, .y)
+     ▼ ActionExecutor._update_engagement()  ── EngageGate (common/engage.py)
+     │     palm held 0.5 s → engaged; fist held 0.3 s (or no hand for 3 s) → released
+     │     pointer_state {engaged, progress} → callback (WebSocket); repeated every 1 s and
+     │     when a hold is cancelled, so a UI that (re)connects catches up
      │
-     ├─ OK_SIGN gesture  → MouseControlAction.click()  (debounced 800ms)
+     ├─ engage/release gestures are reserved: never dispatched as mapped actions
+     │
+     ├─ (only while engaged, or always without a gate)
+     │     POINTING gesture → MouseControlAction.move(landmark[8].x, .y)
+     │     OK_SIGN gesture  → pinch: press() on the first frame (cursor position from
+     │                        press_lag_ms ago, then a short settle hold), the button stays down
+     │                        while pinching (= drag); release() when the pinch ends
+     │     scroll gesture (peace) → _scroll(): vertical hand movement → wheel steps
+     │     ActionExecutor._release_if_lost(): releases the button when the pinch is over, the
+     │                        hand is gone (0.3 s grace), control is released or actions are
+     │                        disabled; a failed release keeps the held state and is retried
+     │     (OK_SIGN comes from PinchTracker in hand_pipeline, with hysteresis, not from the raw label)
      │
      └─ other gestures ──▶ ActionMapper.get_action()
                                │

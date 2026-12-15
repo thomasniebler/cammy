@@ -304,6 +304,69 @@ class TestPipelinePinch(unittest.TestCase):
         hands = pipeline(GestureType.FIST).process(None)
         self.assertEqual([h.gesture for h in hands], [GestureType.FIST])
 
+    def test_raw_ok_sign_does_not_bypass_the_pinch_tracker(self):
+        from cammy.common.metrics import SystemMetrics
+        from cammy.hand_pipeline import HandPipeline, GestureStabilizer
+
+        class Det:
+            def detect(self, frame):  # fingers clearly apart: ratio far above the release threshold
+                return [{"landmarks": landmarks(pinch_gap=0.3), "hand_type": HandType.RIGHT, "confidence": 1.0}]
+
+        class Cls:
+            def classify(self, lm, ht):
+                return GestureType.OK_SIGN, 0.9  # the classifier's fixed distance says OK
+
+        p = HandPipeline.__new__(HandPipeline)
+        p._detector, p._classifier = Det(), Cls()
+        p._stabilizer, p._pinch = GestureStabilizer(), PinchTracker()
+        p._max_hands, p._min_confidence = 2, 0.8
+        p._metrics = SystemMetrics()
+        for _ in range(5):
+            self.assertEqual(p.process(None), [])
+
+
+
+class TestReviewFixes(unittest.TestCase):
+    def test_release_failure_keeps_the_button_state_for_a_retry(self):
+        action = MouseControlAction(margin=0.0)
+        action._pyautogui = None
+        calls = []
+
+        class Hypr:
+            size = (100, 100)
+            outcomes = [False, True]
+
+            def refresh(self, *a, **k):
+                return False
+
+            def button(self, down):
+                calls.append(down)
+                return True if down else Hypr.outcomes.pop(0)
+
+            def move_to(self, x, y):
+                return True
+
+        action._hypr = Hypr()
+        action.button_down = True
+        self.assertEqual(action.release(), ActionResult.FAILURE)
+        self.assertTrue(action.button_down)
+        self.assertEqual(action.release(), ActionResult.SUCCESS)
+        self.assertFalse(action.button_down)
+
+    def test_disable_releases_a_held_button_and_blocks_the_pointer(self):
+        ex = ActionExecutor()
+        ex._mouse_control = mock.Mock()
+        ex.disable()
+        ex._mouse_control.release.assert_called()
+        self.assertFalse(ex._pointer_active)
+
+    def test_scroll_reference_is_reset_when_the_hand_disappears(self):
+        ex = ActionExecutor(scroll_gesture=GestureType.PEACE)
+        ex._scroll_last_y, ex._scroll_acc = 0.9, 0.4
+        ex._mouse_control = mock.Mock(button_down=False)
+        ex.execute([])
+        self.assertIsNone(ex._scroll_last_y)
+        self.assertEqual(ex._scroll_acc, 0.0)
 
 if __name__ == "__main__":
     unittest.main()
