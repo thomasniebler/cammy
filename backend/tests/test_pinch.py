@@ -47,6 +47,19 @@ class TestPinchTracker(unittest.TestCase):
         states = [tr.update("R", landmarks(pinch_gap=g)) for g in gaps]
         self.assertEqual(states, [False, True, True, True, False, False])
 
+    def test_a_brief_loss_keeps_the_pinch_state(self):
+        tr = PinchTracker(grace_s=0.3)
+        self.assertTrue(tr.update("R", landmarks(pinch_gap=0.05), now=0.0))
+        tr.forget([], now=0.1)  # the hand drops out for one frame
+        # it comes back at ratio 0.4: between close (0.3) and open (0.5), still pinching
+        self.assertTrue(tr.update("R", landmarks(pinch_gap=0.08), now=0.13))
+
+    def test_a_long_loss_forgets_the_pinch_state(self):
+        tr = PinchTracker(grace_s=0.3)
+        tr.update("R", landmarks(pinch_gap=0.05), now=0.0)
+        tr.forget([], now=0.5)
+        self.assertFalse(tr.update("R", landmarks(pinch_gap=0.08), now=0.53))  # must close again
+
     def test_missing_landmarks_is_not_a_pinch(self):
         self.assertFalse(PinchTracker().update("R", []))
 
@@ -179,6 +192,13 @@ class TestScroll(unittest.TestCase):
             self.ex.execute([self.peace(y)])
         down = sum(c[1] for c in self.mouse.calls if c[0] == "scroll")
         self.assertLess(down, 0)
+
+    def test_slow_steady_movement_still_scrolls(self):
+        # 0.001 per frame is below the per-frame dead zone, but 300 frames are 30% of the frame
+        for i in range(301):
+            self.ex.execute([self.peace(0.8 - 0.001 * i)])
+        up = sum(c[1] for c in self.mouse.calls if c[0] == "scroll")
+        self.assertGreater(up, 0)
 
     def test_jitter_does_not_scroll(self):
         for y in (0.5, 0.5008, 0.4995, 0.5004):

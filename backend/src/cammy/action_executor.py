@@ -1139,7 +1139,7 @@ class ActionExecutor:
         self._scroll_acc = 0.0
         self._last_pinch_time = 0.0
         self._press_started = 0.0
-        self._debug_sent = False
+        self._debug_sent: Optional[bool] = None  # last pointer_debug 'active' sent; None = unknown
         # Shell commands and webhooks can take seconds; they must never stall
         # the hand-tracking loop that calls execute().
         self._slow_actions = ThreadPoolExecutor(max_workers=2, thread_name_prefix="SlowAction")
@@ -1207,7 +1207,9 @@ class ActionExecutor:
 
         if not self._enabled or not hands:
             # Reset mouse smoothing when no hands are visible
-            if pointer_active:
+            if not self._enabled:
+                self._mouse_control.reset_smoothing()  # disabled: no cursor output, not even coasting
+            elif pointer_active:
                 self._pointer_lost()
             self._scroll_last_y, self._scroll_acc = None, 0.0  # a returning hand starts afresh
             self._emit_pointer_debug(pointer_active)
@@ -1408,10 +1410,20 @@ class ActionExecutor:
         self._enabled = True
 
     def disable(self) -> None:
-        """Disable action execution (a held mouse button is released)."""
+        """Disable action execution (a held mouse button is released, the engage gate is released)."""
         self._enabled = False
         self._mouse_control.release()
         self._mouse_control.reset_smoothing()
+        self._drop_engagement()
+
+    def _drop_engagement(self) -> None:
+        """Back to "not engaged" (and tell the UIs), e.g. when the pointer is switched off."""
+        if self._engage_gate is not None:
+            was_engaged = self._engage_gate.engaged
+            self._engage_gate.reset()
+            if was_engaged:
+                logger.info("Pointer control released")
+            self._notify_pointer_state()
 
     def shutdown(self) -> None:
         """Stop for good: no new actions, queued slow actions are cancelled.
@@ -1462,9 +1474,16 @@ class ActionExecutor:
             return
         state = self._mouse_control.debug_state() if pointer_active else None
         if state is None:
-            if self._debug_sent:  # tell the UI once that the track ended
-                self._debug_sent = False
-                self._send({"type": "pointer_debug", "active": False})
+            if pointer_active:
+                # Engaged but no track (yet): say so once, so a UI can show "point a finger"
+                # right after engaging, not only after a track ended
+                if self._debug_sent is not False:
+                    self._debug_sent = False
+                    self._send({"type": "pointer_debug", "active": False})
+            else:
+                if self._debug_sent:  # tell the UI once that the track ended
+                    self._send({"type": "pointer_debug", "active": False})
+                self._debug_sent = None  # unknown again: the next engagement reports afresh
             return
         self._debug_sent = True
         state.update({"type": "pointer_debug", "active": True, "engaged": self.engaged})
@@ -1580,8 +1599,13 @@ class ActionExecutor:
         y = (hand.landmarks[8][1] + hand.landmarks[12][1]) / 2.0
         if self._scroll_last_y is not None:
             dy = self._scroll_last_y - y  # fingers up = positive = scroll up
-            if abs(dy) >= 0.002:  # ignore landmark jitter
+            if abs(dy) >= 0.002:  # ignore landmark jitter between two frames
                 self._scroll_acc += dy * self._scroll_gain
+                self._scroll_last_y = y
+            else:
+                # Too small to tell from jitter: keep the reference, so a slow, steady motion
+                # adds up over several frames until it exceeds the dead zone
+                y = self._scroll_last_y
             steps = int(self._scroll_acc)
             if steps:
                 self._scroll_acc -= steps
@@ -1609,6 +1633,7 @@ class ActionExecutor:
         self._mouse_enabled = False
         self._mouse_control.release()
         self._mouse_control.reset_smoothing()
+        self._drop_engagement()
         logger.info("Mouse control disabled")
 
     @property
