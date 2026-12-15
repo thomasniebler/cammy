@@ -78,8 +78,13 @@ def waybar_json(st: Optional[Dict[str, Any]]) -> str:
 def stop_backend() -> str:
     """Stop the backend however it was started; returns what was done."""
     if shutil.which("systemctl"):
-        active = subprocess.run(["systemctl", "--user", "is-active", "--quiet", UNIT]).returncode == 0
-        if active:
+        # "activating" covers the 5 s between a crash and the automatic restart: is-active would call
+        # that inactive, and systemd would start the backend again right after our fallback
+        state = subprocess.run(
+            ["systemctl", "--user", "show", "-p", "ActiveState", "--value", UNIT],
+            capture_output=True, text=True,
+        ).stdout.strip()
+        if state in ("active", "activating", "reloading", "deactivating"):
             subprocess.run(["systemctl", "--user", "stop", UNIT], timeout=15)
             return f"stopped {UNIT}"
     pids: List[int] = []

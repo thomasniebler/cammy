@@ -132,7 +132,19 @@ class TestStopBackend(unittest.TestCase):
 
         def fake_run(cmd, **kw):
             calls.append(cmd)
-            return mock.Mock(returncode=0, stdout="")
+            return mock.Mock(returncode=0, stdout="active\n")
+
+        with mock.patch("shutil.which", return_value="/usr/bin/x"), mock.patch("subprocess.run", fake_run):
+            self.assertEqual(ctl.stop_backend(), "stopped cammy.service")
+        self.assertIn(["systemctl", "--user", "stop", "cammy.service"], calls)
+
+    def test_stops_the_unit_while_a_restart_is_pending(self):
+        # crashed, waiting through RestartSec: ActiveState is "activating", not "active"
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            return mock.Mock(returncode=0, stdout="activating\n")
 
         with mock.patch("shutil.which", return_value="/usr/bin/x"), mock.patch("subprocess.run", fake_run):
             self.assertEqual(ctl.stop_backend(), "stopped cammy.service")
@@ -141,7 +153,7 @@ class TestStopBackend(unittest.TestCase):
     def test_falls_back_to_sigterm_for_a_hand_started_backend(self):
         def fake_run(cmd, **kw):
             if cmd[0] == "systemctl":
-                return mock.Mock(returncode=3, stdout="")  # unit not active
+                return mock.Mock(returncode=3, stdout="inactive\n")  # unit not active
             return mock.Mock(returncode=0, stdout="4242\n4243\n")
 
         with mock.patch("shutil.which", return_value="/usr/bin/x"), \
