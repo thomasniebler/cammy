@@ -651,6 +651,7 @@ def create_face_pipeline(
     threshold: float = 0.65,
     max_faces: int = 5,
     identity_store: Optional[IdentityStore] = None,
+    metrics: Optional[SystemMetrics] = None,
 ) -> FacePipeline:
     """Factory to create face pipeline.
 
@@ -658,6 +659,7 @@ def create_face_pipeline(
         threshold: Recognition threshold
         max_faces: Maximum faces
         identity_store: Identity store
+        metrics: Shared system metrics
 
     Returns:
         FacePipeline instance
@@ -666,4 +668,5 @@ def create_face_pipeline(
         threshold=threshold,
         max_faces=max_faces,
         identity_store=identity_store,
+        metrics=metrics,
     )

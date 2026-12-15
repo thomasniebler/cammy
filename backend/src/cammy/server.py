@@ -307,6 +307,7 @@ class RestAPI:
         self._action_executor = None
         self._camera = None
         self._commands_manager: Optional[CommandsManager] = None
+        self._metrics = None
 
     def set_dependencies(
         self,
@@ -316,8 +317,10 @@ class RestAPI:
         action_executor=None,
         camera=None,
         commands_manager: Optional[CommandsManager] = None,
+        metrics=None,
     ) -> None:
         """Set dependencies for API endpoints."""
+        self._metrics = metrics
         self._config_manager = config_manager
         self._identity_store = identity_store
         self._face_pipeline = face_pipeline
@@ -463,8 +466,9 @@ class RestAPI:
 
         @app.get("/api/metrics")
         async def get_metrics():
-            # Would return system metrics
-            return {"fps": 0, "pipelines": {}}
+            if self._metrics is None:
+                return {"fps": 0, "rates": {}, "pipelines": {}}
+            return self._metrics.to_dict()
 
         @app.get("/api/gestures/mapping")
         async def get_gesture_mappings():
@@ -651,6 +655,7 @@ class CammyServer:
         action_executor=None,
         camera=None,
         commands_manager: Optional[CommandsManager] = None,
+        metrics=None,
     ) -> None:
         """Set dependencies for servers."""
         self._rest_api.set_dependencies(
@@ -660,6 +665,7 @@ class CammyServer:
             action_executor=action_executor,
             camera=camera,
             commands_manager=commands_manager,
+            metrics=metrics,
         )
         # Wire action_executed callback so the executor broadcasts over WS
         if action_executor is not None:

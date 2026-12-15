@@ -255,50 +255,86 @@ class TestMouseControlAction(unittest.TestCase):
         self.assertEqual(result, ActionResult.SKIP)
 
     def test_reset_smoothing(self):
-        """Test reset_smoothing clears EMA state."""
+        """Test reset_smoothing clears filter state."""
         action = MouseControlAction()
-        action._smooth_x = 0.5
-        action._smooth_y = 0.5
+        action._filter_x(0.5, 1.0)
+        action._filter_y(0.5, 1.0)
 
         action.reset_smoothing()
 
-        self.assertIsNone(action._smooth_x)
-        self.assertIsNone(action._smooth_y)
+        self.assertIsNone(action._filter_x.value)
+        self.assertIsNone(action._filter_y.value)
 
-    def test_ema_smoothing_applied(self):
-        """Test EMA smoothing is applied after the first move call."""
-        action = MouseControlAction(smoothing=0.5)
-        action._pyautogui = None  # No actual mouse movement
+    def _recording_action(self, **kw):
+        action = MouseControlAction(**kw)
         action._hypr = None
-
-        # Inject a dummy pyautogui to capture calls
         calls = []
 
         class FakePyautogui:
-            FAILSAFE = False
-            PAUSE = 0
-
-            def size(self):
-                return (1920, 1080)
-
             def moveTo(self, x, y, duration=0):
                 calls.append((x, y))
 
         action._pyautogui = FakePyautogui()
-        action._screen_size = (1920, 1080)
+        action._screen_size = (1000, 1000)
+        return action, calls
 
-        # First call – EMA initialises to the mirrored input (1-0.5 = 0.5)
-        action.move(0.5, 0.5)
-        # Second call – EMA blends: smooth_x = alpha*(1-0.9) + (1-alpha)*prev
-        #   = 0.5*0.1 + 0.5*0.5 = 0.05 + 0.25 = 0.3
-        action.move(0.9, 0.9)
+    def test_first_move_is_unfiltered(self):
+        """The first sample goes straight through (mirrored on X)."""
+        action, calls = self._recording_action()
+        action.move(0.25, 0.5, timestamp=0.0)
+        self.assertEqual(calls, [(750, 500)])
 
-        self.assertEqual(len(calls), 2)
-        # First call: (1-0.5)*1920 = 960
-        self.assertEqual(calls[0][0], 960)
-        # Second call: smooth_x=0.3 → int(0.3*1920) = 576
-        expected_x = int(0.3 * 1920)
-        self.assertEqual(calls[1][0], expected_x)
+    def test_slow_drift_is_smoothed(self):
+        """A tiny step between frames (jitter) is mostly filtered out."""
+        action, calls = self._recording_action()
+        action.move(0.5, 0.5, timestamp=0.0)
+        action.move(0.5, 0.51, timestamp=1 / 30)
+        moved = calls[1][1] - calls[0][1]
+        self.assertGreaterEqual(moved, 0)
+        self.assertLess(moved, 5)  # raw step would be 10 px
+
+    def test_fast_move_follows_closely(self):
+        """A fast sweep must not lag far behind the finger."""
+        action, calls = self._recording_action()
+        y = 0.1
+        for i in range(10):
+            action.move(0.5, y, timestamp=i / 30)
+            y += 0.05  # 1.5 screen heights per second
+        target = int((y - 0.05) * 1000)
+        self.assertLess(target - calls[-1][1], 60)  # old fixed EMA(0.2): ~200 px behind
+
+
+class TestOneEuroFilter(unittest.TestCase):
+    def test_constant_signal_stays_put(self):
+        from cammy.action_executor import OneEuroFilter
+
+        f = OneEuroFilter()
+        for i in range(20):
+            self.assertAlmostEqual(f(0.4, i / 30), 0.4)
+
+    def test_non_increasing_timestamp_resets(self):
+        from cammy.action_executor import OneEuroFilter
+
+        f = OneEuroFilter()
+        f(0.1, 1.0)
+        self.assertEqual(f(0.9, 1.0), 0.9)
+
+
+class TestSlowActionsDoNotBlock(unittest.TestCase):
+    def test_shell_command_runs_off_the_tracking_thread(self):
+        import time as _time
+
+        executor = ActionExecutor()
+        config = ActionConfig(
+            action_type=ActionType.SHELL,
+            action_name="slow",
+            payload={"command": "sleep 1"},
+            command_type="shell",
+        )
+        started = _time.perf_counter()
+        result = executor._execute_action(config)
+        self.assertLess(_time.perf_counter() - started, 0.3)
+        self.assertEqual(result, ActionResult.SUCCESS)
 
 
 class TestActionExecutorMouseControl(unittest.TestCase):
@@ -450,7 +486,7 @@ class TestHyprlandBackend(unittest.TestCase):
                 calls.append(("click",))
                 return True
 
-        action = MouseControlAction(smoothing=1.0)
+        action = MouseControlAction()
         action._pyautogui = None
         action._hypr = FakeHypr()
 

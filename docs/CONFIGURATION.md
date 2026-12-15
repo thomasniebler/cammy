@@ -13,6 +13,7 @@ Configuration is stored at: `~/.config/cammy/config.json`
   "performance": {
     "tier": "auto",
     "target_fps": 15,
+    "face_fps": 5,
     "frame_skip": 1,
     "detection_resolution": [320, 240],
     "parallel_processing": true
@@ -43,6 +44,16 @@ Configuration is stored at: `~/.config/cammy/config.json`
   }
 }
 ```
+
+Speed-related settings:
+
+- `camera.fps`, `camera.width`, `camera.height` set the capture mode. Hand tracking
+  runs on every captured frame, so `camera.fps` is the tracking rate.
+- `performance.face_fps` caps face recognition (default 5 per second, `0` = every
+  frame) so it does not take CPU away from hand tracking.
+- Live numbers: `curl http://localhost:50800/api/metrics` (`hand_end_to_end` is the
+  time from capture to reaction in milliseconds).
+
 
 ## Performance Settings
 

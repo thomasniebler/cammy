@@ -74,12 +74,13 @@ src/cammy/action_executor.py
 
 Backends (in order of preference): `HyprlandPointer` on Hyprland/Wayland, else `pyautogui` on X11. Hyprland wins even if pyautogui imports (XWayland only reaches X11 windows). `HyprlandPointer` (moves via the Hyprland IPC socket `dispatch movecursor`, clicks via `ydotool`; needs `ydotoold`). The camera maps onto one monitor: `$CAMMY_MONITOR` or the monitor focused at startup.
 
-`MouseControlAction` uses an **Exponential Moving Average (EMA)** filter to smooth the raw
-MediaPipe landmark positions before mapping them to screen coordinates.
+`MouseControlAction` smooths the raw MediaPipe landmark positions with a **One Euro filter**
+(`OneEuroFilter`) before mapping them to screen coordinates: strong smoothing while the
+finger rests (no jitter), almost none while it moves fast (no lag).
 
 - **X axis is mirrored** (`screen_x = (1 − norm_x) × screen_width`) to match the typical
   mirrored/selfie camera preview shown in the UI.
-- EMA `alpha` defaults to `0.2` (more smoothing = lower alpha).
+- `min_cutoff` (default `1.0` Hz): lower = steadier at rest. `beta` (default `10.0`): higher = less lag in motion.
 - `reset_smoothing()` is called automatically when no POINTING hand is detected, so the
   next pointing frame starts from the raw position without accumulated lag.
 
@@ -133,9 +134,8 @@ ActionMapper
 └── get_action(gesture) → ActionConfig
 
 MouseControlAction
-├── _smoothing: float        # EMA alpha
-├── _smooth_x/y: float|None  # running average
-├── move(norm_x, norm_y) → ActionResult
+├── _filter_x/y: OneEuroFilter  # speed-adaptive smoothing
+├── move(norm_x, norm_y, timestamp=None) → ActionResult
 ├── click() → ActionResult
 └── reset_smoothing()
 
@@ -167,3 +167,8 @@ ShellAction
 - To add new action types: Add to ActionType enum and add handler
 - To add action sequences: Create composite actions in payload
 - To add conditional actions: Add condition field to ActionConfig
+## Slow actions
+
+Shell commands and webhooks run on a small thread pool (`ActionExecutor._slow_actions`),
+not on the hand-tracking thread that calls `execute()`. They are reported as executed
+once dispatched; failures are logged by the handler.

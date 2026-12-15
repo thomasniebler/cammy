@@ -17,6 +17,9 @@ class PerformanceConfig:
 
     tier: str = "auto"  # auto, high, medium, low
     target_fps: int = 15
+    # Face recognition is heavy and identities change slowly: cap its rate so
+    # it does not take CPU away from hand tracking. 0 = every frame.
+    face_fps: int = 5
     frame_skip: int = 1
     detection_resolution: tuple = (320, 240)
     parallel_processing: bool = True

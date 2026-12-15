@@ -314,3 +314,149 @@ class TestRestEndpoints(unittest.TestCase):
         self.assertEqual(c.post("/api/identities", json={"name": "../config"}).status_code, 400)
         c2 = self._client(face=FakeFacePipeline(ok=False))
         self.assertEqual(c2.post("/api/identities", json={"name": "Bob"}).status_code, 422)
+
+
+class _FakeCap:
+    """Camera that delivers a frame every `interval` seconds, like a real driver."""
+
+    def __init__(self, interval=0.01):
+        self.interval = interval
+        self.props = {}
+
+    def isOpened(self):
+        return True
+
+    def set(self, prop, value):
+        self.props[prop] = value
+
+    def read(self):
+        import time as _t
+
+        import numpy as np
+
+        _t.sleep(self.interval)
+        return True, np.zeros((4, 4, 3), dtype="uint8")
+
+    def release(self):
+        pass
+
+
+class TestFreshFrames(unittest.TestCase):
+    def _reader(self, **kw):
+        import cammy.camera_capture as cc
+
+        cap = _FakeCap()
+        orig = cc.cv2.VideoCapture
+        cc.cv2.VideoCapture = lambda idx: cap
+        self.addCleanup(setattr, cc.cv2, "VideoCapture", orig)
+        reader = cc.CameraReader(device_index=0, **kw)
+        reader.start()
+        self.addCleanup(reader.join, 2)
+        self.addCleanup(reader.stop)
+        return reader, cap
+
+    def test_two_consumers_both_see_every_new_frame(self):
+        """Face and hand loops share frames instead of taking them from each other."""
+        reader, _ = self._reader(target_fps=100)
+        a = reader.wait_for_frame(0.0, timeout=2)
+        b = reader.wait_for_frame(0.0, timeout=2)
+        self.assertIsNotNone(a)
+        self.assertIsNotNone(b)
+        nxt = reader.wait_for_frame(a.timestamp, timeout=2)
+        self.assertGreater(nxt.timestamp, a.timestamp)
+
+    def test_wait_times_out_without_new_frame(self):
+        import time as _t
+
+        reader, _ = self._reader(target_fps=100)
+        self.assertIsNotNone(reader.wait_for_frame(0.0, timeout=2))
+        self.assertIsNone(reader.wait_for_frame(_t.time() + 60, timeout=0.05))
+
+    def test_no_extra_sleep_on_top_of_blocking_read(self):
+        """The camera sets the pace (10 ms here); the loop must not add 1/fps on top."""
+        import time as _t
+
+        reader, _ = self._reader(target_fps=100)
+        first = reader.wait_for_frame(0.0, timeout=2)
+        last = first
+        for _ in range(20):
+            last = reader.wait_for_frame(last.timestamp, timeout=2)
+        per_frame = (last.timestamp - first.timestamp) / 20
+        self.assertLess(per_frame, 0.018)  # old loop: 10 ms read + 10 ms sleep = 20 ms
+
+    def test_requested_resolution_is_applied(self):
+        import cammy.camera_capture as cc
+
+        reader, cap = self._reader(target_fps=100, width=1280, height=720)
+        reader.wait_for_frame(0.0, timeout=2)
+        self.assertEqual(cap.props[cc.cv2.CAP_PROP_FRAME_WIDTH], 1280)
+        self.assertEqual(cap.props[cc.cv2.CAP_PROP_FRAME_HEIGHT], 720)
+
+    def test_capture_get_fresh_frame_without_reader(self):
+        self.assertIsNone(CameraCapture().get_fresh_frame(0.0, timeout=0.01))
+
+
+class TestHandDetectorVideoMode(unittest.TestCase):
+    def test_timestamps_strictly_increase(self):
+        import numpy as np
+
+        from cammy.hand_pipeline import HandDetector
+
+        seen = []
+
+        class Result:
+            hand_landmarks = []
+            handedness = []
+
+        class FakeDetector:
+            def detect_for_video(self, image, timestamp_ms):
+                seen.append(timestamp_ms)
+                return Result()
+
+        class FakeMp:
+            class ImageFormat:
+                SRGB = 1
+
+            @staticmethod
+            def Image(image_format, data):
+                return data
+
+        det = HandDetector.__new__(HandDetector)
+        det._detector, det._mp, det._last_timestamp_ms = FakeDetector(), FakeMp(), 0
+        frame = np.zeros((4, 4, 3), dtype="uint8")
+        for _ in range(50):  # far faster than 1 ms apart
+            det.detect(frame)
+        self.assertEqual(len(seen), 50)
+        self.assertTrue(all(b > a for a, b in zip(seen, seen[1:])))
+
+
+class TestMetrics(unittest.TestCase):
+    def test_to_dict_does_not_deadlock_and_reports_rates(self):
+        import threading
+
+        from cammy.common.metrics import SystemMetrics
+
+        m = SystemMetrics()
+        m.record_fps()
+        m.record_rate("hand")
+        m.record_rate("hand")
+        m.record_pipeline_latency("hand_detection", 12.0)
+        out = {}
+        t = threading.Thread(target=lambda: out.update(m.to_dict()), daemon=True)
+        t.start()
+        t.join(2)
+        self.assertFalse(t.is_alive(), "to_dict deadlocked")
+        self.assertIn("hand", out["rates"])
+        self.assertEqual(out["pipelines"]["hand_detection"]["recent_latency_ms"], 12.0)
+
+    @unittest.skipUnless(HAVE_CLIENT, "fastapi test client not available")
+    def test_metrics_endpoint_returns_real_numbers(self):
+        from cammy.common.metrics import SystemMetrics
+
+        m = SystemMetrics()
+        m.record_pipeline_latency("hand_end_to_end", 40.0)
+        api = RestAPI()
+        api.set_dependencies(metrics=m)
+        r = TestClient(api.create_app()).get("/api/metrics")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["pipelines"]["hand_end_to_end"]["count"], 1)

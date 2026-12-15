@@ -66,9 +66,14 @@ class CammyApp:
         logger.info("Starting Cammy...")
 
         # Initialize camera
+        # Capture at the camera's own rate; performance.target_fps is not a
+        # capture setting and would throttle hand tracking to 15 fps.
         self._camera = create_camera_capture(
             device_index=self._config.camera.device_index,
-            target_fps=self._config.performance.target_fps,
+            target_fps=self._config.camera.fps,
+            width=self._config.camera.width,
+            height=self._config.camera.height,
+            metrics=self._metrics,
         )
 
         # Initialize commands manager (persisted user-defined commands)
@@ -78,11 +83,15 @@ class CammyApp:
         self._face_pipeline = create_face_pipeline(
             threshold=self._config.detection.face_similarity_threshold,
             max_faces=self._config.detection.max_faces,
+            metrics=self._metrics,
         )
 
         self._hand_pipeline = create_hand_pipeline(
             max_hands=self._config.detection.max_hands,
             min_confidence=self._config.detection.gesture_confidence_threshold,
+            metrics=self._metrics,
+            min_detection_confidence=self._config.detection.min_detection_confidence,
+            min_tracking_confidence=self._config.detection.min_tracking_confidence,
         )
 
         self._action_executor = create_action_executor(
@@ -104,6 +113,7 @@ class CammyApp:
             action_executor=self._action_executor,
             camera=self._camera,
             commands_manager=self._commands_manager,
+            metrics=self._metrics,
         )
 
         # Start components
@@ -142,35 +152,50 @@ class CammyApp:
     def _face_processing_loop(self) -> None:
         """Process frames for face detection."""
         logger.info("Face processing thread started")
+        last_timestamp = 0.0
+        face_fps = self._config.performance.face_fps
+        min_interval = 1.0 / face_fps if face_fps > 0 else 0.0
 
         while self._running:
             if not self._camera or not self._camera.is_running():
                 time.sleep(0.1)
                 continue
 
-            frame = self._camera.get_frame(timeout=1.0)
+            # Newest frame only; frames are shared with the hand thread
+            frame = self._camera.get_fresh_frame(last_timestamp, timeout=1.0)
             if frame is None:
                 continue
+            last_timestamp = frame.timestamp
+            started = time.perf_counter()
 
             # Process frame
             faces = self._face_pipeline.process(frame.frame)
+            self._metrics.record_rate("face")
 
             # Broadcast to server
             if self._server and self._server.is_running:
                 self._server.broadcast_faces(faces)
 
+            # Leave the CPU to hand tracking between face passes
+            spare = min_interval - (time.perf_counter() - started)
+            if spare > 0:
+                time.sleep(spare)
+
     def _hand_processing_loop(self) -> None:
         """Process frames for hand gesture detection."""
         logger.info("Hand processing thread started")
+        last_timestamp = 0.0
 
         while self._running:
             if not self._camera or not self._camera.is_running():
                 time.sleep(0.1)
                 continue
 
-            frame = self._camera.get_frame(timeout=1.0)
+            # Always the newest frame: never work through a backlog
+            frame = self._camera.get_fresh_frame(last_timestamp, timeout=1.0)
             if frame is None:
                 continue
+            last_timestamp = frame.timestamp
 
             # Process frame
             hands = self._hand_pipeline.process(frame.frame)
@@ -180,6 +205,12 @@ class CammyApp:
                 actions = self._action_executor.execute(hands)
                 if actions:
                     logger.debug(f"Executed {len(actions)} actions")
+
+            # Capture -> reaction, the number that matters for "feels instant"
+            self._metrics.record_rate("hand")
+            self._metrics.record_pipeline_latency(
+                "hand_end_to_end", (time.time() - frame.timestamp) * 1000
+            )
 
             # Broadcast to server
             if self._server and self._server.is_running:
