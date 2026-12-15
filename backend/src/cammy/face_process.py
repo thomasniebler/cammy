@@ -227,7 +227,10 @@ class FaceProcess:
             if not self._ensure_ready():
                 return None
             try:
-                self._conn.send(request)
+                if not self._send_bounded(request):
+                    logger.error(f"Face process did not take {request[0]!r} in time: restarting")
+                    self._kill()
+                    return None
                 if not self._conn.poll(self._timeout):
                     logger.error(f"Face process did not answer {request[0]!r} in time: restarting")
                     self._kill()
@@ -241,6 +244,26 @@ class FaceProcess:
             logger.error(f"Face process error: {value}")
             return None
         return value
+
+    def _send_bounded(self, request) -> bool:
+        """send() blocks once the pipe is full (a stopped child no longer reads): bound it too."""
+        conn = self._conn
+        errors: List[BaseException] = []
+
+        def send() -> None:
+            try:
+                conn.send(request)
+            except BaseException as e:  # noqa: BLE001 - re-raised in the caller
+                errors.append(e)
+
+        sender = threading.Thread(target=send, name="FaceProcessSend", daemon=True)
+        sender.start()
+        sender.join(self._timeout)
+        if sender.is_alive():
+            return False  # the caller kills the child, which breaks the pipe and ends this thread
+        if errors:
+            raise errors[0]
+        return True
 
     def _kill(self) -> None:
         if self._proc is not None and self._proc.is_alive():
