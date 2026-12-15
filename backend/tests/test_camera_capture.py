@@ -192,6 +192,21 @@ class TestFrameratePolicy(unittest.TestCase):
         self.assertFalse(result)
         cl.assert_called_once()
 
+    def test_factory_passes_the_configured_policy_on(self):
+        from cammy import camera_capture as cc
+
+        self.assertFalse(cc.create_camera_capture(keep_framerate=False)._config.keep_framerate)
+        self.assertTrue(cc.create_camera_capture()._config.keep_framerate)
+
+    def test_app_passes_the_configured_policy_to_the_factory(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        import inspect
+        from cammy import main
+
+        src = inspect.getsource(main.CammyApp)
+        self.assertIn("keep_framerate=self._config.camera.keep_framerate", src)
+
     def test_without_fcntl_the_policy_is_skipped(self):
         from unittest import mock
         from cammy import camera_capture as cc
