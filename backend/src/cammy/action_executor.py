@@ -876,6 +876,8 @@ class ActionExecutor:
 
         # Callback called after each successful action
         self._on_action_executed: Optional[Callable[[Dict[str, Any]], None]] = None
+        self._notified_progress = 0.0
+        self._notified_at = 0.0
 
     def set_on_action_executed(self, callback: Optional[Callable[[Dict[str, Any]], None]]) -> None:
         """Set a callback invoked after each executed action.
@@ -1107,19 +1109,30 @@ class ActionExecutor:
         gate = self._engage_gate
         if gate is None or not self._mouse_enabled:
             return
-        changed = gate.update([h.gesture for h in hands], time.monotonic())
+        now = time.monotonic()
+        changed = gate.update([h.gesture for h in hands], now)
         if changed:
             logger.info("Pointer control %s", "engaged" if gate.engaged else "released")
             if not gate.engaged:
                 self._mouse_control.reset_smoothing()
             self._notify_pointer_state()
-        elif gate.progress > 0 and self._on_action_executed is not None:
-            # A hold is running: let the UI show it (cheap, only while holding)
+        elif self._on_action_executed is not None and (
+            gate.progress > 0
+            or gate.progress != self._notified_progress
+            or now - self._notified_at >= self.POINTER_STATE_HEARTBEAT_S
+        ):
+            # Show a running hold, tell the UI when it was cancelled (progress back to 0), and
+            # repeat the state now and then so a UI that just connected or reloaded catches up
             self._notify_pointer_state()
+
+    # The pointer state is repeated this often even when nothing changed
+    POINTER_STATE_HEARTBEAT_S = 1.0
 
     def _notify_pointer_state(self) -> None:
         if self._on_action_executed is None or self._engage_gate is None:
             return
+        self._notified_progress = self._engage_gate.progress
+        self._notified_at = time.monotonic()
         try:
             self._on_action_executed({
                 "type": "pointer_state",
