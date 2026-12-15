@@ -40,7 +40,11 @@ class PinchTracker:
         self._seen: Dict[str, float] = {}
 
     def update(self, key: str, landmarks: List[List[float]], now: Optional[float] = None) -> bool:
-        self._seen[key] = time.monotonic() if now is None else now
+        now = time.monotonic() if now is None else now
+        last = self._seen.get(key)
+        if last is not None and now - last > self._grace:
+            self._state.pop(key, None)  # it was gone too long: the pinch has to be closed again
+        self._seen[key] = now
         if not landmarks or len(landmarks) < 21:
             self._state[key] = False
             return False
