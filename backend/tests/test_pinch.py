@@ -363,6 +363,37 @@ class TestReviewFixes(unittest.TestCase):
         ex._mouse_control.release.assert_called()
         self.assertFalse(ex._pointer_active)
 
+    def test_two_stationary_scroll_hands_do_not_scroll(self):
+        ex = ActionExecutor(scroll_gesture=GestureType.PEACE)
+        ex._mouse_control = mock.Mock(button_down=False)
+
+        def peace(y, conf):
+            lm = [[0.5, y, 0.0] for _ in range(21)]
+            return DetectedHand(gesture=GestureType.PEACE, gesture_confidence=conf, hand_type=HandType.RIGHT, landmarks=lm)
+
+        for _ in range(5):
+            ex.execute([peace(0.3, 0.9), peace(0.7, 0.8)])
+        ex._mouse_control.scroll.assert_not_called()  # each frame compared a hand with itself
+
+    def test_scrolling_follows_the_same_hand_when_a_second_appears(self):
+        ex = ActionExecutor(scroll_gesture=GestureType.PEACE, scroll_gain=30.0)
+        ex._mouse_control = mock.Mock(button_down=False)
+
+        def peace(y, conf):
+            lm = [[0.5, y, 0.0] for _ in range(21)]
+            return DetectedHand(gesture=GestureType.PEACE, gesture_confidence=conf, hand_type=HandType.RIGHT, landmarks=lm)
+
+        ex.execute([peace(0.50, 0.9)])
+        ex.execute([peace(0.45, 0.9), peace(0.90, 0.95)])  # a more confident second hand far away
+        steps = [c.args[0] for c in ex._mouse_control.scroll.call_args_list]
+        self.assertEqual(steps, [1])  # 0.05 up = 1.5 steps from the first hand only
+
+    def test_shutdown_releases_the_button(self):
+        ex = ActionExecutor()
+        ex._mouse_control = mock.Mock()
+        ex.shutdown()
+        ex._mouse_control.release.assert_called()
+
     def test_scroll_reference_is_reset_when_the_hand_disappears(self):
         ex = ActionExecutor(scroll_gesture=GestureType.PEACE)
         ex._scroll_last_y, ex._scroll_acc = 0.9, 0.4
