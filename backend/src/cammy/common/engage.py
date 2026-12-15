@@ -44,6 +44,7 @@ class EngageGate:
         self.progress = 0.0  # 0-1 while a hold is running
         self._hold_start: Optional[float] = None
         self._hold_last_seen = 0.0
+        self._interrupted = False  # a frame without the target gesture happened during the hold
         self._last_hand_seen: Optional[float] = None
 
     @property
@@ -65,16 +66,22 @@ class EngageGate:
         hold_s = self._disengage_hold_s if self.engaged else self._engage_hold_s
 
         if target in seen:
-            if self._hold_start is not None and now - self._hold_last_seen > self._gap_s:
+            # Only an observed interruption (a frame without the gesture) can break a hold.
+            # The spacing of consecutive target frames is just the processing rate: at 4 fps
+            # an uninterrupted palm must still count as held.
+            if self._hold_start is not None and self._interrupted and now - self._hold_last_seen > self._gap_s:
                 self._hold_start = None  # the gesture was gone too long: a new hold begins
+            self._interrupted = False
             if self._hold_start is None:
                 self._hold_start = now
             self._hold_last_seen = now
             self.progress = min(1.0, (now - self._hold_start) / hold_s) if hold_s > 0 else 1.0
             if self.progress >= 1.0:
                 return self._flip()
-        elif self._hold_start is not None and now - self._hold_last_seen > self._gap_s:
-            self._hold_start, self.progress = None, 0.0
+        elif self._hold_start is not None:
+            self._interrupted = True
+            if now - self._hold_last_seen > self._gap_s:
+                self._hold_start, self.progress = None, 0.0
 
         if (
             self.engaged
@@ -95,4 +102,5 @@ class EngageGate:
         self.engaged = False
         self.progress = 0.0
         self._hold_start = None
+        self._interrupted = False
         self._last_hand_seen = None
