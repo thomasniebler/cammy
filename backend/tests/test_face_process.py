@@ -110,6 +110,33 @@ class TestFaceProcess(unittest.TestCase):
         self.assertEqual(limits, "2/2")
         self.assertNotEqual(os.environ.get("OPENBLAS_NUM_THREADS"), "2")  # the parent is untouched
 
+    def test_the_models_are_loaded_before_ready_not_by_the_first_request(self):
+        # loading takes 1.5 s: longer than the request timeout, shorter than the startup allowance
+        fp = self.spawn(
+            factory="tests.face_stub:make_warmup",
+            factory_kwargs={"load_s": 1.5},
+            request_timeout_s=0.8,
+            startup_timeout_s=30.0,
+        )
+        faces = fp.process(np.zeros((8, 8, 3), np.uint8))
+        self.assertEqual([f.identity for f in faces], ["warm"])  # the child was not killed mid-load
+
+    def test_close_is_not_held_up_by_a_request_in_flight(self):
+        import threading
+
+        fp = make(self.dir.name, factory_kwargs={"delay": 30.0}, request_timeout_s=60.0)
+        fp.process  # noqa: B018  (spawn happens in the constructor)
+        results = []
+        worker = threading.Thread(target=lambda: results.append(fp.process(np.zeros((8, 8, 3), np.uint8))))
+        worker.start()
+        time.sleep(1.0)  # the request is now blocked inside the child
+        started = time.monotonic()
+        fp.close()
+        self.assertLess(time.monotonic() - started, 6.0)
+        worker.join(timeout=10.0)
+        self.assertFalse(worker.is_alive())  # the blocked request was released by the kill
+        self.assertEqual(results, [[]])
+
     def test_close_stops_the_child_and_later_calls_are_harmless(self):
         fp = make(self.dir.name)
         fp.process(np.zeros((8, 8, 3), np.uint8))

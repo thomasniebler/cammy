@@ -98,6 +98,11 @@ def _child_main(conn, factory: str, kwargs: Dict[str, Any], nice: int, threads: 
                 tf.config.threading.set_inter_op_parallelism_threads(1)
             except Exception:
                 pass
+        # Load the models now, under the (long) startup allowance, so the first real request is
+        # not the one that pays for it with the short request timeout
+        warm_up = getattr(pipeline, "warm_up", None)
+        if callable(warm_up):
+            warm_up()
         conn.send(("ready", None))
     except Exception as e:  # report instead of dying silently
         conn.send(("error", f"face pipeline failed to start: {e}"))
@@ -269,15 +274,24 @@ class FaceProcess:
         return self._proc is not None and self._proc.is_alive()
 
     def close(self) -> None:
+        """Stop the child; never waits for a request in flight (those are bounded by kill)."""
         self._closed = True
-        with self._lock:
-            if self._conn is not None:
+        idle = self._lock.acquire(timeout=0.5)  # a pending request holds it for up to its timeout
+        try:
+            if idle and self._conn is not None:
                 try:
                     self._conn.send(("close",))
                 except (OSError, BrokenPipeError):
                     pass
-            if self._proc is not None:
-                self._proc.join(timeout=3.0)
-                if self._proc.is_alive():
-                    self._proc.kill()
+            proc = self._proc
+            if proc is not None:
+                if idle:
+                    proc.join(timeout=3.0)
+                if proc.is_alive():
+                    # Busy or hung child: killing it also wakes the blocked request (EOF on the pipe)
+                    proc.kill()
+                    proc.join(timeout=1.0)
+        finally:
+            if idle:
+                self._lock.release()
         logger.info("Face process closed")

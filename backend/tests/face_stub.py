@@ -63,3 +63,26 @@ def make_echo(identity_store=None, **kwargs):
     p = EchoPipeline(**kwargs)
     p._store = identity_store
     return p
+
+
+class WarmupPipeline(StubFacePipeline):
+    """Loads its 'models' lazily like DeepFace: the first process() is slow unless warm_up() ran."""
+
+    def __init__(self, load_s=0.0, **kw):
+        super().__init__(**kw)
+        self._load_s = load_s
+        self._loaded = False
+
+    def warm_up(self):
+        time.sleep(self._load_s)
+        self._loaded = True
+
+    def process(self, frame):
+        if not self._loaded:
+            time.sleep(self._load_s)
+            self._loaded = True
+        return [DetectedFace(identity="warm", confidence=1.0)]
+
+
+def make_warmup(**kwargs):
+    return WarmupPipeline(**kwargs)
