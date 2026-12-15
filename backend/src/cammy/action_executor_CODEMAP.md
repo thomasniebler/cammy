@@ -199,6 +199,12 @@ once dispatched; failures are logged by the handler. An action that is still que
 running is not started again (no backlog when a command is slower than its cooldown), and
 a queued action is dropped if actions get disabled before it starts.
 
+## On-screen feedback (`screen_feedback.py`, `overlay/hud.py`)
+`ActionExecutor.add_on_action_executed(cb)` chains a second listener after the WebSocket
+broadcast. `ScreenFeedback.handle()` turns `pointer_state` / `pointer_debug` messages into a
+display state (`FeedbackState`) and writes changes as JSON lines to the HUD helper
+(`overlay/hud.py`, system Python + GTK 3 + gtk-layer-shell, click-through overlay).
+
 ## Single pointer hand
 `ActionExecutor._select_pointer_hand()` picks the one hand (POINTING or pinching) that drives the
 pointer: the one nearest to the tracked fingertip, or the most confident when nothing is tracked.
