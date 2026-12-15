@@ -119,6 +119,17 @@ class TestLearned(unittest.TestCase):
         for _ in range(n):
             self.assertTrue(model.add_sample(gesture, make_hand(kind, self.rnd, **kw)))
 
+    def test_identical_samples_do_not_inflate_the_rejection_threshold(self):
+        # a recording of a still hand repeats the same vector: copies of one sample are its
+        # nearest neighbours at distance 0, the other class must not stand in for them
+        m = LearnedGestures(self.path)
+        self.teach(m, "point", "pointing", noise=0.0)
+        self.teach(m, "fist", "fist", noise=0.0)
+        matrix, labels, reject = m._state
+        separation = float(np.linalg.norm(matrix[labels.index("pointing")] - matrix[labels.index("fist")]))
+        self.assertGreater(3.0 * separation, 0.6)  # the old code would have used this
+        self.assertEqual(reject, 0.6)  # the floor: examples are 0 apart from each other
+
     def test_inactive_until_two_gestures_are_taught(self):
         m = LearnedGestures(self.path)
         self.assertIsNone(m.predict(make_hand("point")))
