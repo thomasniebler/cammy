@@ -211,3 +211,26 @@ It runs first in `execute()`; the other hands neither move the cursor nor keep t
 (`_release_if_lost` looks at the selected hand's gesture only). `MouseControlAction.tracker_params`
 (from `action.tracker`, written by `tools/tune_pointer.py --write-config`) overrides the
 `FingerTracker` constants.
+
+a queued action is dropped if actions get disabled before it starts. `ActionExecutor.shutdown()`
+(called by `CammyApp.stop()`) disables actions, cancels queued ones and refuses new ones.
+
+## Relative pointer mode (`action.pointer_mode = "relative"`)
+`MouseControlAction._move_relative()` moves the cursor by the finger's movement instead of putting
+it where the finger is, like a touchpad: gain from `_gain(speed)` (`pointer_gain_min` at rest to
+`pointer_gain_max` from `RELATIVE_FAST_SPEED`, smoothstep). The state is `_rel_pos` (cursor, screen
+pixels) and `_rel_prev` (last finger sample); both are dropped by `reset_smoothing()` / a changed
+screen area, and the next sample re-reads the real cursor (`_read_cursor`: Hyprland `j/cursorpos`
+or pyautogui) and seeds `_cursor` and `_history` from it without sending a move. While a press
+settles the cursor holds still and the held position is still appended to `_history`, so a quick
+second pinch (lag-compensated by `press_lag_ms`) lands on the true trajectory.
+
+## Pointer debug messages (`pointer_debug`)
+`MouseControlAction.debug_state()` returns the tracker's view in camera coordinates: `raw` (measured
+fingertip, None while coasting), `track` (filtered), `target` (where the cursor is aimed, with
+lookahead), `status` (`start`/`ok`/`rejected`/`coast`), `speed` and `button`. After every frame
+`ActionExecutor._emit_pointer_debug()` sends it through the executor callback (WebSocket) as
+`{"type": "pointer_debug", "active": true, "engaged": ..., ...}` while the pointer is in use, and
+exactly one `{"type": "pointer_debug", "active": false}` when the track ends (also on the no-hands
+early return). The frontend draws it as an overlay (`frontend/src/pointerDebug.ts`); the on-screen
+HUD uses the same messages (`screen_feedback.py`).

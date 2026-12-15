@@ -303,6 +303,10 @@ class CammyApp:
             thread.join(timeout=2.0)
 
         # Stop components
+        if self._action_executor:
+            # No shell command or webhook may still fire after "stopped"
+            self._action_executor.shutdown()
+
         if self._camera:
             self._camera.stop()
 

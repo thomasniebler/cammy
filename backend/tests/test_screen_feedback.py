@@ -76,6 +76,24 @@ class TestFeedbackReviewFixes(unittest.TestCase):
         self.assertIsNone(fs.update(debug()))
 
 
+class TestHeartbeats(unittest.TestCase):
+    def test_an_engagement_heartbeat_does_not_overwrite_lost_or_pressed(self):
+        fs = FeedbackState()
+        fs.update(state(True))
+        fs.update(debug(active=False))
+        self.assertIsNone(fs.update(state(True)))  # the executor repeats pointer_state every second
+        self.assertEqual(fs._current["state"], "lost")
+        fs.update(debug(button=True))
+        self.assertIsNone(fs.update(state(True)))
+        self.assertEqual(fs._current["state"], "pressed")
+
+    def test_re_engaging_after_release_shows_engaged(self):
+        fs = FeedbackState()
+        fs.update(state(True))
+        fs.update(state(False))
+        self.assertEqual(fs.update(state(True))["state"], "engaged")
+
+
 class TestLineBuffer(unittest.TestCase):
     def test_all_queued_lines_are_returned_at_once(self):
         from cammy.overlay.linebuffer import LineBuffer
