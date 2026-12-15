@@ -204,6 +204,23 @@ describe('screen selection', () => {
     expect(screen.getByText('All monitors')).toBeTruthy()
   })
 
+  it('keeps showing a configured monitor that is unplugged', async () => {
+    handlers['GET /api/monitors'] = () => ({
+      body: { ...MONITORS, target: 'HDMI-A-1', monitors: [MONITORS.monitors[0]] },
+    })
+    render(<App />)
+    await waitFor(() => expect(monitorSelect().value).toBe('HDMI-A-1'))
+    expect(screen.getByText('HDMI-A-1 (not connected)')).toBeTruthy()
+  })
+
+  it('keeps the "all" option while it is the target, even with one monitor left', async () => {
+    handlers['GET /api/monitors'] = () => ({
+      body: { ...MONITORS, target: 'all', monitors: [MONITORS.monitors[0]] },
+    })
+    render(<App />)
+    await waitFor(() => expect(monitorSelect().value).toBe('all'))
+  })
+
   it('is hidden when the backend has no monitor support', async () => {
     handlers['GET /api/monitors'] = () => ({
       body: { supported: false, target: null, active: null, monitors: [] },

@@ -802,10 +802,18 @@ function App() {
                   onChange={e => handleSelectMonitor(e.target.value)}
                 >
                   <option value="focused">Focused monitor (follows focus)</option>
-                  {monitorInfo.monitors.length > 1 && <option value="all">All monitors</option>}
+                  {(monitorInfo.monitors.length > 1 || monitorInfo.target === 'all') && (
+                    <option value="all">All monitors</option>
+                  )}
                   {monitorInfo.monitors.map(m => (
                     <option key={m.name} value={m.name}>{m.name} ({m.width}×{m.height})</option>
                   ))}
+                  {/* A configured monitor that is unplugged stays configured (it resumes when it
+                      returns): keep showing it instead of silently displaying "Focused monitor" */}
+                  {monitorInfo.target && monitorInfo.target !== 'focused' && monitorInfo.target !== 'all'
+                    && !monitorInfo.monitors.some(m => m.name === monitorInfo.target) && (
+                    <option value={monitorInfo.target} disabled>{monitorInfo.target} (not connected)</option>
+                  )}
                 </select>
                 {monitorError && <p className="form-error">{monitorError}</p>}
               </>
