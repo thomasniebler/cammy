@@ -616,6 +616,12 @@ class RestAPI:
                 self._config_manager.update({"action": {"pointer_monitor": sel.target}})
             return {"status": "ok", "target": sel.target}
 
+        @app.get("/api/action/status")
+        async def action_status():
+            if self._action_executor:
+                return self._action_executor.status()
+            raise HTTPException(status_code=500, detail="Action executor not set")
+
         @app.post("/api/action/enable")
         async def enable_actions():
             if self._action_executor:

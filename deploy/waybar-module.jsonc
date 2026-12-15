@@ -1,0 +1,8 @@
+// Add "custom/cammy" to modules-right in the waybar config, and this module:
+"custom/cammy": {
+    "exec": "python3 /path/to/cammy/backend/src/cammy/ctl.py waybar",
+    "return-type": "json",
+    "interval": 2,
+    "on-click": "python3 /path/to/cammy/backend/src/cammy/ctl.py toggle",
+    "on-click-right": "python3 /path/to/cammy/backend/src/cammy/ctl.py stop"
+}

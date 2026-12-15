@@ -1364,13 +1364,35 @@ class ActionExecutor:
         self._enabled = True
 
     def disable(self) -> None:
-        """Disable action execution."""
+        """Disable action execution (the kill switch).
+
+        Also lets go of everything the pointer holds: a pressed button is
+        released, the tracker is reset and the engage gate is back to "not
+        engaged", so re-enabling starts with a fresh palm hold.
+        """
         self._enabled = False
+        self._mouse_control.release()
+        self._mouse_control.reset_smoothing()
+        if self._engage_gate is not None:
+            was_engaged = self._engage_gate.engaged
+            self._engage_gate.reset()
+            if was_engaged:
+                logger.info("Pointer control released (actions disabled)")
+        self._notify_pointer_state()
+
+    def status(self) -> Dict[str, Any]:
+        """Switches and pointer state, for the control CLI and UIs."""
+        return {
+            "enabled": self._enabled,
+            "mouse_control": self._mouse_enabled,
+            "engaged": self._enabled and self._mouse_enabled and self.engaged,
+            "button_down": self._mouse_control.button_down,
+        }
 
     @property
     def _pointer_active(self) -> bool:
         """Pointer control is on, and (if a gate is set) engaged."""
-        return self._mouse_enabled and (
+        return self._enabled and self._mouse_enabled and (
             self._engage_gate is None or self._engage_gate.engaged
         )
 
@@ -1381,7 +1403,7 @@ class ActionExecutor:
 
     def _update_engagement(self, hands: List[DetectedHand]) -> None:
         gate = self._engage_gate
-        if gate is None or not self._mouse_enabled:
+        if gate is None or not self._mouse_enabled or not self._enabled:
             return
         changed = gate.update([h.gesture for h in hands], time.monotonic())
         if changed:
