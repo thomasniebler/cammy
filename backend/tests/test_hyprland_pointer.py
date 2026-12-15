@@ -40,7 +40,12 @@ def make(env=ENV, exists=lambda p: True, which="/usr/bin/ydotool", run=None, ext
     with mock.patch.dict("os.environ", environ, clear=True), \
          mock.patch("os.path.exists", side_effect=exists), \
          mock.patch("shutil.which", return_value=which), \
-         mock.patch("subprocess.run", side_effect=run or _run_ok()):
+         mock.patch("subprocess.run", side_effect=run or _run_ok()) as fake_run, \
+         mock.patch.object(
+             REAL_HYPRLAND, "_request",
+             # the monitor list is read over the IPC socket; reuse the hyprctl fake
+             lambda self, command: fake_run(["hyprctl", "monitors", "-j"]).stdout,
+         ):
         return REAL_HYPRLAND()
 
 
@@ -166,6 +171,9 @@ class TestBackendPrecedence(unittest.TestCase):
             available = True
             size = (10, 10)
 
+            def __init__(self, *args, **kwargs):
+                pass
+
         with mock.patch.object(ae, "HyprlandPointer", Avail), \
              mock.patch.object(ae, "PYAUTOGUI_AVAILABLE", True):
             action = MouseControlAction()
@@ -175,6 +183,9 @@ class TestBackendPrecedence(unittest.TestCase):
     def test_falls_back_to_pyautogui_when_hyprland_unavailable(self):
         class Unavail:
             available = False
+
+            def __init__(self, *args, **kwargs):
+                pass
 
         fake = mock.MagicMock()
         with mock.patch.object(ae, "HyprlandPointer", Unavail), \
@@ -191,6 +202,9 @@ class TestEdgeClamping(unittest.TestCase):
 
         class FakeHypr:
             size = (1920, 1080)
+
+            def refresh(self, now, force=False):
+                return False
 
             def move_to(self, x, y):
                 calls.append((x, y))

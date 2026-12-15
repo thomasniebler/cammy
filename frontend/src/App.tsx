@@ -26,6 +26,13 @@ interface DetectedHand {
   bbox?: { x: number; y: number; width: number; height: number } // normalised 0-1
 }
 
+interface MonitorInfo {
+  supported: boolean
+  target: string | null
+  active: { name: string; x: number; y: number; width: number; height: number } | null
+  monitors: { name: string; x: number; y: number; width: number; height: number; focused: boolean }[]
+}
+
 interface Identity {
   name: string
   enrolled: boolean
@@ -320,6 +327,8 @@ function App() {
   const [actionsEnabled, setActionsEnabled] = useState(true)
   const [lastAction, setLastAction] = useState<LastAction | null>(null)
   const [cameras, setCameras] = useState<{ index: number; name: string }[]>([])
+  const [monitorInfo, setMonitorInfo] = useState<MonitorInfo | null>(null)
+  const [monitorError, setMonitorError] = useState<string | null>(null)
   const [currentCamera, setCurrentCamera] = useState<number | null>(null)
   const [cameraError, setCameraError] = useState<string | null>(null)
   const [streamKey, setStreamKey] = useState(0)
@@ -379,6 +388,10 @@ function App() {
     fetchCommands()
     fetchGestureMappings()
     fetchCameras()
+    fetchMonitors()
+    // Monitors come and go (hotplug) and the focus moves: keep the list current
+    const t = setInterval(fetchMonitors, 5000)
+    return () => clearInterval(t)
   }, [])
 
   // Track the real frame size of the MJPEG stream so overlay coordinates
@@ -419,6 +432,32 @@ function App() {
       setCameras(data.cameras || [])
       setCurrentCamera(data.current ?? null)
     } catch { /* API not available */ }
+  }
+
+  // ── Screen (monitor) selection ──────────────────────────────────────────────
+  async function fetchMonitors() {
+    try {
+      const res = await fetch('/api/monitors')
+      if (res.ok) setMonitorInfo(await res.json())
+    } catch { /* API not available */ }
+  }
+
+  async function handleSelectMonitor(target: string) {
+    setMonitorError(null)
+    try {
+      const res = await fetch('/api/monitor', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target }),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        setMonitorError(err.detail || 'Could not switch screen')
+      }
+      await fetchMonitors()
+    } catch {
+      setMonitorError('API not available')
+    }
   }
 
   async function handleSelectCamera(index: number) {
@@ -754,6 +793,23 @@ function App() {
               ))}
             </select>
             {cameraError && <p className="form-error">{cameraError}</p>}
+            {monitorInfo?.supported && monitorInfo.monitors.length > 0 && (
+              <>
+                <label htmlFor="monitor-select">Screen</label>
+                <select
+                  id="monitor-select"
+                  value={monitorInfo.target ?? 'focused'}
+                  onChange={e => handleSelectMonitor(e.target.value)}
+                >
+                  <option value="focused">Focused monitor (follows focus)</option>
+                  {monitorInfo.monitors.length > 1 && <option value="all">All monitors</option>}
+                  {monitorInfo.monitors.map(m => (
+                    <option key={m.name} value={m.name}>{m.name} ({m.width}×{m.height})</option>
+                  ))}
+                </select>
+                {monitorError && <p className="form-error">{monitorError}</p>}
+              </>
+            )}
             <label className="debug-toggle">
               <input
                 type="checkbox"

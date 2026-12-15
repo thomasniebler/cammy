@@ -146,6 +146,7 @@ class CammyApp:
             engage_gate=self._make_engage_gate(),
             press_lag_ms=self._config.action.press_lag_ms,
             pointer_mode=self._config.action.pointer_mode,
+            pointer_monitor=self._config.action.pointer_monitor,
             pointer_gain_min=self._config.action.pointer_gain_min,
             pointer_gain_max=self._config.action.pointer_gain_max,
             tracker_params=self._config.action.tracker,

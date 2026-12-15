@@ -182,3 +182,59 @@ describe('metrics', () => {
     expect(screen.getByText('41 ms')).toBeTruthy()
   })
 })
+
+const MONITORS = {
+  supported: true,
+  target: 'focused',
+  active: { name: 'eDP-1', x: 0, y: 0, width: 1920, height: 1200 },
+  monitors: [
+    { name: 'eDP-1', x: 0, y: 0, width: 1920, height: 1200, focused: true },
+    { name: 'DP-1', x: 1920, y: 0, width: 1920, height: 1080, focused: false },
+  ],
+}
+const monitorSelect = () => screen.getByLabelText('Screen') as HTMLSelectElement
+
+describe('screen selection', () => {
+  it('lists focused / all / each monitor and shows the current target', async () => {
+    handlers['GET /api/monitors'] = () => ({ body: MONITORS })
+    render(<App />)
+    await waitFor(() => expect(monitorSelect().options.length).toBe(4))
+    expect(monitorSelect().value).toBe('focused')
+    expect(screen.getByText('DP-1 (1920×1080)')).toBeTruthy()
+    expect(screen.getByText('All monitors')).toBeTruthy()
+  })
+
+  it('is hidden when the backend has no monitor support', async () => {
+    handlers['GET /api/monitors'] = () => ({
+      body: { supported: false, target: null, active: null, monitors: [] },
+    })
+    render(<App />)
+    await waitFor(() => expect(calls.some(c => c.url === '/api/monitors')).toBe(true))
+    expect(screen.queryByLabelText('Screen')).toBeNull()
+  })
+
+  it('POSTs the chosen target and shows the new value', async () => {
+    handlers['GET /api/monitors'] = () => ({ body: MONITORS })
+    handlers['POST /api/monitor'] = () => {
+      handlers['GET /api/monitors'] = () => ({ body: { ...MONITORS, target: 'all' } })
+      return { body: { status: 'ok', target: 'all' } }
+    }
+    render(<App />)
+    await waitFor(() => expect(monitorSelect().options.length).toBe(4))
+
+    fireEvent.change(monitorSelect(), { target: { value: 'all' } })
+
+    await waitFor(() => expect(monitorSelect().value).toBe('all'))
+    const post = calls.find(c => c.method === 'POST' && c.url === '/api/monitor')!
+    expect(JSON.parse(post.body!)).toEqual({ target: 'all' })
+  })
+
+  it('shows the server error for a rejected target', async () => {
+    handlers['GET /api/monitors'] = () => ({ body: MONITORS })
+    handlers['POST /api/monitor'] = () => ({ status: 422, body: { detail: "Unknown monitor target 'x'" } })
+    render(<App />)
+    await waitFor(() => expect(monitorSelect().options.length).toBe(4))
+    fireEvent.change(monitorSelect(), { target: { value: 'DP-1' } })
+    expect(await screen.findByText("Unknown monitor target 'x'")).toBeTruthy()
+  })
+})

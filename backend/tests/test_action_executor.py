@@ -30,6 +30,9 @@ class _NoHyprland:
 
     available = False
 
+    def __init__(self, *args, **kwargs):
+        pass
+
 
 _orig_hypr = _ae.HyprlandPointer
 
@@ -514,6 +517,9 @@ class TestHyprlandBackend(unittest.TestCase):
 
         class FakeHypr:
             size = (1000, 500)
+
+            def refresh(self, now, force=False):
+                return False
 
             def move_to(self, x, y):
                 calls.append(("move", x, y))

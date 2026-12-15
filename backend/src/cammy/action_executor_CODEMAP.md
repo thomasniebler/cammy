@@ -180,3 +180,9 @@ a queued action is dropped if actions get disabled before it starts.
 broadcast. `ScreenFeedback.handle()` turns `pointer_state` / `pointer_debug` messages into a
 display state (`FeedbackState`) and writes changes as JSON lines to the HUD helper
 (`overlay/hud.py`, system Python + GTK 3 + gtk-layer-shell, click-through overlay).
+
+## Monitor mapping (HyprlandPointer)
+`choose_region(monitors, target)` (pure) picks origin/size for `focused` / `all` / a name;
+`refresh(now)` re-reads `j/monitors` over the IPC socket at most every 2 s and reports a
+change; `set_target()` applies at once. `MouseControlAction.monitor_info()/set_monitor()`
+back `GET /api/monitors` and `POST /api/monitor` (persisted as `action.pointer_monitor`).

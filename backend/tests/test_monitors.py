@@ -1,0 +1,224 @@
+"""Tests for mapping the camera onto monitors (Hyprland): region choice, runtime refresh, API."""
+
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+
+from cammy.action_executor import HyprlandPointer, MouseControlAction
+
+try:
+    from fastapi.testclient import TestClient
+    from cammy.server import RestAPI
+
+    HAVE_CLIENT = True
+except Exception:  # pragma: no cover
+    HAVE_CLIENT = False
+
+LAPTOP = {"name": "eDP-1", "x": 0, "y": 0, "width": 1920, "height": 1200, "scale": 1.0, "transform": 0, "focused": True}
+EXTERNAL = {"name": "DP-1", "x": 1920, "y": -240, "width": 3840, "height": 2160, "scale": 2.0, "transform": 0, "focused": False}
+PORTRAIT = {"name": "HDMI-1", "x": 3000, "y": 0, "width": 1080, "height": 1920, "scale": 1.0, "transform": 1, "focused": False}
+
+
+class TestChooseRegion(unittest.TestCase):
+    def test_named_monitor(self):
+        self.assertEqual(
+            HyprlandPointer.choose_region([LAPTOP, EXTERNAL], "DP-1"),
+            ("DP-1", (1920, -240), (1920, 1080)),  # scale 2 halves the logical size
+        )
+
+    def test_focused_follows_the_focus_flag(self):
+        self.assertEqual(HyprlandPointer.choose_region([LAPTOP, EXTERNAL], "focused")[0], "eDP-1")
+        moved = [dict(LAPTOP, focused=False), dict(EXTERNAL, focused=True)]
+        self.assertEqual(HyprlandPointer.choose_region(moved, "focused")[0], "DP-1")
+
+    def test_unknown_name_falls_back_to_focused(self):
+        self.assertEqual(HyprlandPointer.choose_region([LAPTOP, EXTERNAL], "GONE-9")[0], "eDP-1")
+
+    def test_all_is_the_bounding_box(self):
+        label, origin, size = HyprlandPointer.choose_region([LAPTOP, EXTERNAL], "all")
+        self.assertEqual((label, origin), ("all", (0, -240)))
+        self.assertEqual(size, (3840, 1440))  # x: 0..3840, y: -240..1200
+
+    def test_rotated_monitor_swaps_width_and_height(self):
+        self.assertEqual(HyprlandPointer.choose_region([PORTRAIT], "HDMI-1")[2], (1920, 1080))
+
+    def test_no_monitors_is_an_error(self):
+        with self.assertRaises(ValueError):
+            HyprlandPointer.choose_region([], "all")
+
+
+def pointer(monitors, target="focused"):
+    """A HyprlandPointer without a compositor: monitors come from a list we change."""
+    p = HyprlandPointer.__new__(HyprlandPointer)
+    p.target = target
+    p.monitors = []
+    p.origin, p.size, p.monitor = (0, 0), (0, 0), None
+    p._last_refresh = 0.0
+    p._current = monitors
+    p._request = lambda command: __import__("json").dumps(p._current)
+    p._load_monitor(target)
+    return p
+
+
+class TestRuntimeRefresh(unittest.TestCase):
+    def test_initial_region(self):
+        p = pointer([LAPTOP, EXTERNAL], "DP-1")
+        self.assertEqual((p.monitor, p.origin, p.size), ("DP-1", (1920, -240), (1920, 1080)))
+        self.assertEqual([m["name"] for m in p.monitors], ["eDP-1", "DP-1"])
+
+    def test_refresh_is_throttled(self):
+        p = pointer([LAPTOP, EXTERNAL], "DP-1")
+        p._current = [LAPTOP]
+        self.assertFalse(p.refresh(1.0))  # too soon after the last read
+        self.assertEqual(p.monitor, "DP-1")
+
+    def test_unplugged_monitor_falls_back_then_returns(self):
+        p = pointer([LAPTOP, EXTERNAL], "DP-1")
+        p._current = [LAPTOP]
+        self.assertTrue(p.refresh(100.0))
+        self.assertEqual((p.monitor, p.size), ("eDP-1", (1920, 1200)))
+        p._current = [LAPTOP, EXTERNAL]  # plugged in again
+        self.assertTrue(p.refresh(200.0))
+        self.assertEqual(p.monitor, "DP-1")
+
+    def test_refresh_without_change_reports_false(self):
+        p = pointer([LAPTOP, EXTERNAL], "all")
+        self.assertFalse(p.refresh(100.0))
+
+    def test_resolution_change_is_picked_up(self):
+        p = pointer([LAPTOP], "focused")
+        p._current = [dict(LAPTOP, width=1280, height=800)]
+        self.assertTrue(p.refresh(100.0))
+        self.assertEqual(p.size, (1280, 800))
+
+    def test_set_target_applies_immediately(self):
+        p = pointer([LAPTOP, EXTERNAL], "focused")
+        p.set_target("all")
+        self.assertEqual(p.monitor, "all")
+
+    def test_failed_read_keeps_the_last_region(self):
+        p = pointer([LAPTOP, EXTERNAL], "DP-1")
+
+        def boom(command):
+            raise OSError("socket gone")
+
+        p._request = boom
+        self.assertFalse(p.refresh(100.0))
+        self.assertEqual(p.monitor, "DP-1")
+
+
+class FakeHypr:
+    def __init__(self, p):
+        self._p = p
+        self.target = p.target
+        self.monitors = p.monitors
+        self.monitor, self.origin, self.size = p.monitor, p.origin, p.size
+        self.moves = []
+        self.refreshes = []
+
+    def refresh(self, now, force=False):
+        self.refreshes.append(force)
+        return self._p.refresh(now, force)
+
+    def set_target(self, target):
+        self._p.set_target(target)
+        self.target = target
+        self.monitor, self.origin, self.size = self._p.monitor, self._p.origin, self._p.size
+
+    def move_to(self, x, y):
+        self.moves.append((x, y))
+        return True
+
+
+def mouse_with(monitors, target="focused"):
+    mc = MouseControlAction.__new__(MouseControlAction)
+    mc._hypr = FakeHypr(pointer(monitors, target))
+    mc._pyautogui = None
+    mc._rel_pos = (5.0, 5.0)
+    mc._rel_prev = (0, 0, 0)
+    return mc
+
+
+class TestMouseControlMonitors(unittest.TestCase):
+    def test_info_lists_monitors_and_active_area(self):
+        info = mouse_with([LAPTOP, EXTERNAL], "DP-1").monitor_info()
+        self.assertTrue(info["supported"])
+        self.assertEqual(info["target"], "DP-1")
+        self.assertEqual(info["active"], {"name": "DP-1", "x": 1920, "y": -240, "width": 1920, "height": 1080})
+        self.assertEqual([m["name"] for m in info["monitors"]], ["eDP-1", "DP-1"])
+
+    def test_set_monitor_validates_the_target(self):
+        mc = mouse_with([LAPTOP, EXTERNAL])
+        self.assertFalse(mc.set_monitor("nonsense"))
+        self.assertTrue(mc.set_monitor("DP-1"))
+        self.assertTrue(mc.set_monitor("all"))
+        self.assertTrue(mc.set_monitor("focused"))
+
+    def test_changing_monitor_resets_the_relative_cursor(self):
+        mc = mouse_with([LAPTOP, EXTERNAL])
+        mc.set_monitor("DP-1")
+        self.assertIsNone(mc._rel_pos)
+        self.assertIsNone(mc._rel_prev)
+
+    def test_without_hyprland_nothing_is_supported(self):
+        mc = MouseControlAction.__new__(MouseControlAction)
+        mc._hypr = None
+        self.assertEqual(mc.monitor_info()["monitors"], [])
+        self.assertFalse(mc.monitor_info()["supported"])
+        self.assertFalse(mc.set_monitor("all"))
+
+
+class FakeExecutor:
+    def __init__(self):
+        self.target = "focused"
+
+    def monitor_info(self):
+        return {"supported": True, "target": self.target, "active": None, "monitors": [{"name": "eDP-1"}]}
+
+    def set_monitor(self, target):
+        if target in ("focused", "all", "eDP-1"):
+            self.target = target
+            return True
+        return False
+
+
+class FakeConfigManager:
+    def __init__(self):
+        self.updates = []
+
+    def update(self, u):
+        self.updates.append(u)
+
+
+@unittest.skipUnless(HAVE_CLIENT, "fastapi test client not available")
+class TestMonitorEndpoints(unittest.TestCase):
+    def client(self):
+        api = RestAPI()
+        self.cfg = FakeConfigManager()
+        api.set_dependencies(action_executor=FakeExecutor(), config_manager=self.cfg)
+        return TestClient(api.create_app())
+
+    def test_get_monitors(self):
+        r = self.client().get("/api/monitors")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["monitors"], [{"name": "eDP-1"}])
+
+    def test_select_monitor_applies_and_persists(self):
+        c = self.client()
+        r = c.post("/api/monitor", json={"target": "all"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(c.get("/api/monitors").json()["target"], "all")
+        self.assertEqual(self.cfg.updates, [{"action": {"pointer_monitor": "all"}}])
+
+    def test_unknown_monitor_is_rejected_and_not_persisted(self):
+        c = self.client()
+        r = c.post("/api/monitor", json={"target": "nope"})
+        self.assertEqual(r.status_code, 422)
+        self.assertEqual(self.cfg.updates, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
