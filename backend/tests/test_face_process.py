@@ -46,6 +46,20 @@ class TestFaceProcess(unittest.TestCase):
         self.assertGreaterEqual(fp.last_latency_ms, 0.0)
         self.assertTrue(fp.is_running)
 
+    def test_a_stopped_child_cannot_block_the_sender_forever(self):
+        import signal
+
+        fp = self.spawn(request_timeout_s=1.0)
+        self.assertEqual(len(fp.process(np.zeros((8, 8, 3), np.uint8))), 1)  # it is up and answering
+        pid = fp._proc.pid
+        os.kill(pid, signal.SIGSTOP)  # alive, but it no longer reads its pipe
+        self.addCleanup(lambda: os.path.exists(f"/proc/{pid}") and os.kill(pid, signal.SIGKILL))
+        started = time.monotonic()
+        faces = fp.process(np.zeros((480, 640, 3), np.uint8))  # 900 KB: far more than a pipe holds
+        self.assertEqual(faces, [])
+        self.assertLess(time.monotonic() - started, 5.0)  # bounded by the request timeout
+        self.assertFalse(fp.is_running)  # and the stuck child was replaced, not left behind
+
     def test_enroll_and_remove_are_forwarded(self):
         fp = self.spawn()
         frame = np.zeros((8, 8, 3), np.uint8)

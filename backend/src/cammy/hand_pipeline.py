@@ -406,6 +406,8 @@ class HandPipeline:
         self.learned = LearnedGestures()
         self._classifier = GestureClassifier(use_builtin=use_builtin_gestures, learned=self.learned)
         self._stabilizer = GestureStabilizer()
+        self._held_conf: Dict[str, float] = {}  # last score of each hand's stable gesture
+
         self._pinch = PinchTracker()
 
         self._running = False
@@ -468,10 +470,20 @@ class HandPipeline:
 
         stable = self._stabilizer.update({c[0]: c[4] for c in classified})
 
+        for gone in [k for k in self._held_conf if k not in stable]:
+            del self._held_conf[gone]
+
         self._pinch.forget([c[0] for c in classified])
         hands = []
         for key, landmarks, hand_type, confidence, raw_gesture, gesture_conf in classified:
             gesture = stable[key]
+            if gesture != raw_gesture:
+                # Holding the previous gesture through a noisy frame: its confidence is the one
+                # it was last seen with (never raised: a gesture below the configured threshold
+                # must not fire just because a noisy frame followed it)
+                gesture_conf = self._held_conf.get(key, 0.0)
+            else:
+                self._held_conf[key] = gesture_conf
             # A pinch is read from the landmarks directly (with hysteresis), so a
             # mouse press starts and ends on the frame the fingers touch/part
             # rather than after the label debounce. Hands showing a clearly
@@ -484,10 +496,6 @@ class HandPipeline:
                 # uses a fixed distance, must not start or prolong a press on its own. Pinch
                 # over: do not hold the OK label through the debounce either.
                 gesture = raw_gesture if raw_gesture != GestureType.OK_SIGN else GestureType.UNKNOWN
-            if gesture != raw_gesture:
-                # Holding the previous gesture through a noisy frame: its
-                # confidence is the old one's, not this frame's.
-                gesture_conf = max(gesture_conf, self._min_confidence)
 
             # Store combined confidence for informational purposes; filter by gesture confidence only
             combined_conf = gesture_conf * confidence

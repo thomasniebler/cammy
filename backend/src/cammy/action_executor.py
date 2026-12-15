@@ -922,11 +922,17 @@ class MouseControlAction:
         s = s * s * (3 - 2 * s)  # smoothstep
         return self._gain_min + (self._gain_max - self._gain_min) * s
 
+    # A relative move after a pause this long is a new acquisition: the hand has been repositioned
+    # in the meantime, and the difference to the old sample is not cursor motion
+    REL_GAP_S = 0.5
+
     def _move_relative(
         self, target: Tuple[float, float], now: float, screen_w: int, screen_h: int
     ) -> ActionResult:
         prev = self._rel_prev
         self._rel_prev = (target[0], target[1], now)
+        if prev is not None and now - prev[2] > self.REL_GAP_S:
+            prev = None  # the finger was away for a while (the tracker starts a new track too)
         if prev is None or self._rel_pos is None:
             # (Re)acquired: continue from wherever the cursor really is
             self._rel_pos = self._read_cursor(screen_w, screen_h)
