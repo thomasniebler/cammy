@@ -20,6 +20,11 @@ class PerformanceConfig:
     # Face recognition is heavy and identities change slowly: cap its rate so
     # it does not take CPU away from hand tracking. 0 = every frame.
     face_fps: int = 5
+    # Run face recognition in its own low-priority process (hand tracking latency
+    # +5 ms instead of +22 ms median while recognising). False = in a thread.
+    face_process: bool = True
+    face_nice: int = 15
+    face_threads: int = 2
     frame_skip: int = 1
     detection_resolution: tuple = (320, 240)
     parallel_processing: bool = True

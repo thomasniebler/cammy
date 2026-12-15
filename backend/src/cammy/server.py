@@ -463,8 +463,14 @@ class RestAPI:
             if not is_valid_identity_name(name):
                 raise HTTPException(status_code=400, detail="Invalid name")
             if self._face_pipeline:
-                self._face_pipeline.remove_identity(name)
-                return {"status": "ok"}
+                # may wait for the face process: keep it off the event loop
+                loop = asyncio.get_event_loop()
+                removed = await loop.run_in_executor(None, self._face_pipeline.remove_identity, name)
+                if not removed and name in self._face_pipeline.get_identities():
+                    # The face process was busy, restarting or timed out: nothing was deleted, and
+                    # saying "ok" would make the UI drop a face that is still recognised
+                    raise HTTPException(status_code=503, detail="Could not delete the identity, try again")
+                return {"status": "ok"}  # deleted (or it was not enrolled: DELETE is idempotent)
             raise HTTPException(status_code=500, detail="Face pipeline not set")
 
         @app.get("/api/metrics")

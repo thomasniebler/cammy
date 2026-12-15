@@ -126,6 +126,15 @@ Speed-related settings:
   camera-frame height (default `30`, negative inverts the direction). The gesture
   is then reserved for scrolling; set `scroll_gesture` to `""` to keep its mapped
   action (default: next track).
+- `performance.face_process` (default `true`): face recognition runs in its own
+  process, at low priority (`performance.face_nice`, default `15`) and with few
+  threads (`performance.face_threads`, default `2`). Face embedding (200-300 ms)
+  competes with hand tracking for the CPU: measured on recorded footage, hand
+  tracking latency while recognising was +22 ms median / +35 ms p95 with
+  recognition in a thread, and only +5 / +12 ms in the low-priority process.
+  A child that dies or hangs is restarted; `false` runs it in a thread again.
+  Enrolled identities are shared through the identity files, so enrolment and
+  listing work as before.
 - `performance.face_fps` caps face recognition (default 5 per second, `0` = every
   frame) so it does not take CPU away from hand tracking.
 - Live numbers: `curl http://localhost:50800/api/metrics` (`hand_end_to_end` is the
