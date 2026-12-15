@@ -344,6 +344,7 @@ class TestPipelinePinch(unittest.TestCase):
             p = HandPipeline.__new__(HandPipeline)
             p._detector, p._classifier = Det(), Cls()
             p._stabilizer, p._pinch = GestureStabilizer(), PinchTracker()
+            p._held_conf = {}
             p._max_hands, p._min_confidence = 2, 0.8
             p._metrics = SystemMetrics()
             return p
@@ -369,6 +370,7 @@ class TestPipelinePinch(unittest.TestCase):
         p = HandPipeline.__new__(HandPipeline)
         p._detector, p._classifier = Det(), Cls()
         p._stabilizer, p._pinch = GestureStabilizer(), PinchTracker()
+        p._held_conf = {}
         p._max_hands, p._min_confidence = 2, 0.8
         p._metrics = SystemMetrics()
         for _ in range(5):
