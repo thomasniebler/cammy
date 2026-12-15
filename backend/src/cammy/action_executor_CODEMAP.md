@@ -210,6 +210,12 @@ display state (`FeedbackState`) and writes changes as JSON lines to the HUD help
 `refresh(now)` re-reads `j/monitors` over the IPC socket at most every 2 s and reports a
 change; `set_target()` applies at once. `MouseControlAction.monitor_info()/set_monitor()`
 back `GET /api/monitors` and `POST /api/monitor` (persisted as `action.pointer_monitor`).
+
+## Kill switch
+`ActionExecutor.disable()` releases a held button, resets the tracker, resets the engage gate and
+notifies the HUD/UI; a disabled executor does not run the engage gate. `status()` backs
+`GET /api/action/status`, which `ctl.py` (cammy-ctl) uses (`status|enable|disable|toggle|stop|waybar`).
+
 Every change of the mapped area bumps `HyprlandPointer.region_generation`; the hand thread
 compares it in `MouseControlAction._sync_region()` (start of each move) and then forgets the
 relative cursor and the cached last pixel, whoever triggered the refresh (UI polling included).

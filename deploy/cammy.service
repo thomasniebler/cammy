@@ -1,0 +1,29 @@
+# Cammy backend as a systemd *user* service (installed by deploy/install.sh,
+# which fills in @REPO@ and @UV@).
+#
+# Cammy needs the graphical session's environment (WAYLAND_DISPLAY,
+# HYPRLAND_INSTANCE_SIGNATURE) to move the pointer and show the HUD. Make sure
+# Hyprland exports it to systemd, e.g. in hyprland.conf:
+#   exec-once = systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP
+# Settings such as CAMMY_API_PORT=8010 go into ~/.config/cammy/service.env.
+[Unit]
+Description=Cammy gesture and face control
+After=graphical-session.target
+PartOf=graphical-session.target
+# A camera or model that cannot load should not restart forever
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=@REPO@/backend
+EnvironmentFile=-%h/.config/cammy/service.env
+ExecStart=@UV@ run python -m cammy.main
+Restart=on-failure
+RestartSec=5
+# Give the face process and HUD time to exit after SIGTERM
+TimeoutStopSec=15
+KillMode=control-group
+
+[Install]
+WantedBy=graphical-session.target

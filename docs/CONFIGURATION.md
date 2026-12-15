@@ -306,3 +306,38 @@ To reset all settings to defaults:
 rm ~/.config/cammy/config.json
 # Restart Cammy to regenerate defaults
 ```
+
+
+## Running as a service, and the kill switch
+
+`deploy/install.sh` installs `~/.config/systemd/user/cammy.service` (it does not
+start or enable it unless you pass `--enable`, and it never edits your Hyprland
+or waybar config; it prints the snippets for you to paste):
+
+```bash
+deploy/install.sh --enable          # install, start at login, start now
+journalctl --user -u cammy -f       # logs
+deploy/install.sh --uninstall       # stop, disable, remove
+```
+
+The service needs the session environment (`WAYLAND_DISPLAY`,
+`HYPRLAND_INSTANCE_SIGNATURE`); the printed Hyprland snippet imports it with
+`exec-once = systemctl --user import-environment ...`. Settings such as
+`CAMMY_API_PORT=8010` go in `~/.config/cammy/service.env`. The unit restarts the
+backend on failure, but gives up after 5 failures in 2 minutes.
+
+`cammy-ctl` (`backend/src/cammy/ctl.py`, standard library only, so it runs with
+the system Python in ~100 ms) controls a running backend through the REST API
+(`--port`, `$CAMMY_API_PORT`, default 50800):
+
+| command | what it does |
+|---|---|
+| `status` | prints the state; exit 0 enabled, 1 disabled, 2 offline |
+| `enable` / `disable` / `toggle` | gesture and pointer control on/off. **`disable` is the kill switch**: it releases a held button, drops the engaged pointer and ignores the engage gesture until enabled again |
+| `stop` | panic: disable, then stop the backend (the systemd unit, or SIGTERM for a hand-started one) |
+| `waybar` | one JSON line for a waybar custom module (`engaged` / `enabled` / `disabled` / `offline`) |
+
+`deploy/hyprland-snippet.conf` has the binds (`SUPER+SHIFT+Escape` toggles,
+`SUPER+CTRL+SHIFT+Escape` stops) and `deploy/waybar-module.jsonc` +
+`deploy/waybar-style.css` a status-bar toggle (click toggles, right-click stops).
+The API also has `GET /api/action/status` and `POST /api/action/enable|disable`.

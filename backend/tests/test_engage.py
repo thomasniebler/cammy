@@ -1,6 +1,7 @@
 """Tests for the pointer engage gate and its use in ActionExecutor."""
 
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -194,3 +195,46 @@ class TestExecutorWithGate(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestResetIsSynchronised(unittest.TestCase):
+    def test_reset_cannot_interleave_with_an_update(self):
+        import threading
+
+        gate = EngageGate()
+        gate.update([GestureType.OPEN_PALM], 0.0)  # a hold is running
+        inside = threading.Event()
+        proceed = threading.Event()
+        errors = []
+
+        class Slow(float):
+            """A timestamp that pauses the update half way, like a preempted thread."""
+
+            def __sub__(self, other):
+                inside.set()
+                proceed.wait(2.0)
+                return float.__sub__(self, other)
+
+            def __rsub__(self, other):
+                inside.set()
+                proceed.wait(2.0)
+                return float.__rsub__(self, other)
+
+        def run():
+            try:
+                gate.update([GestureType.OPEN_PALM], Slow(0.2))
+            except Exception as e:  # TypeError when reset() cleared _hold_start in between
+                errors.append(e)
+
+        worker = threading.Thread(target=run)
+        worker.start()
+        inside.wait(2.0)
+        resetter = threading.Thread(target=gate.reset)
+        resetter.start()  # must wait for the update to finish
+        time.sleep(0.1)
+        proceed.set()
+        worker.join(2.0)
+        resetter.join(2.0)
+        self.assertEqual(errors, [])
+        self.assertFalse(gate.engaged)
+        self.assertEqual(gate.progress, 0.0)

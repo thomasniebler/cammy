@@ -622,10 +622,24 @@ class RestAPI:
                 self._config_manager.update({"action": {"pointer_monitor": sel.target}})
             return {"status": "ok", "target": sel.target}
 
+        @app.get("/api/action/status")
+        async def action_status():
+            if self._action_executor:
+                status = self._action_executor.status()
+                if self._config_manager and not self._config_manager.get().action.enabled:
+                    # The hand loop skips the executor while the configured switch is off
+                    status["enabled"] = False
+                    status["engaged"] = False
+                return status
+            raise HTTPException(status_code=500, detail="Action executor not set")
+
         @app.post("/api/action/enable")
         async def enable_actions():
             if self._action_executor:
                 self._action_executor.enable()
+                if self._config_manager and not self._config_manager.get().action.enabled:
+                    # also lift the configured switch, or the hand loop would keep skipping actions
+                    self._config_manager.update({"action": {"enabled": True}})
                 return {"status": "ok"}
             raise HTTPException(status_code=500, detail="Action executor not set")
 

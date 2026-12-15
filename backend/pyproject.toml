@@ -52,6 +52,7 @@ server = [
 
 [project.scripts]
 cammy = "cammy.main:main"
+cammy-ctl = "cammy.ctl:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -387,6 +387,61 @@ class TestRestEndpoints(unittest.TestCase):
         self.assertEqual(face.names, ["Alice"])
 
 
+class TestActionSwitchReconciliation(unittest.TestCase):
+    """The hand loop also checks action.enabled from the config: status/enable must agree with it."""
+
+    def _client(self, config_enabled):
+        from cammy.common.config import CammyConfig
+
+        cfg = CammyConfig()
+        cfg.action.enabled = config_enabled
+
+        class Cm:
+            def __init__(s):
+                s.cfg = cfg
+
+            def get(s):
+                return s.cfg
+
+            def update(s, updates):
+                for k, v in updates.get("action", {}).items():
+                    setattr(s.cfg.action, k, v)
+
+        class Ex:
+            def __init__(s):
+                s.on = True
+
+            def status(s):
+                return {"enabled": s.on, "mouse_control": True, "engaged": s.on, "button_down": False}
+
+            def enable(s):
+                s.on = True
+
+            def disable(s):
+                s.on = False
+
+        api = RestAPI()
+        cm, ex = Cm(), Ex()
+        api.set_dependencies(config_manager=cm, action_executor=ex)
+        return TestClient(api.create_app()), cm, ex
+
+    def test_status_reports_disabled_when_the_configured_switch_is_off(self):
+        c, _, _ = self._client(config_enabled=False)
+        st = c.get("/api/action/status").json()
+        self.assertFalse(st["enabled"])
+        self.assertFalse(st["engaged"])
+
+    def test_enable_also_lifts_the_configured_switch(self):
+        c, cm, ex = self._client(config_enabled=False)
+        self.assertEqual(c.post("/api/action/enable").status_code, 200)
+        self.assertTrue(cm.cfg.action.enabled)
+        self.assertTrue(c.get("/api/action/status").json()["enabled"])
+
+    def test_status_is_unchanged_when_both_switches_are_on(self):
+        c, _, _ = self._client(config_enabled=True)
+        self.assertTrue(c.get("/api/action/status").json()["enabled"])
+
+
 class _FakeCap:
     """Camera that delivers a frame every `interval` seconds, like a real driver."""
 
