@@ -9,6 +9,7 @@ CODEMAP:
 - EngageGate: update(gestures, now) -> bool (state changed); engaged, progress
 """
 
+import threading
 from typing import Iterable, Optional
 
 from .types import GestureType
@@ -40,6 +41,8 @@ class EngageGate:
         self._disengage_hold_s = disengage_hold_s
         self._lost_timeout_s = lost_timeout_s
         self._gap_s = gap_tolerance_s
+        # update() runs on the hand thread, reset() on whichever thread disables the actions
+        self._lock = threading.RLock()
         self.engaged = False
         self.progress = 0.0  # 0-1 while a hold is running
         self._hold_start: Optional[float] = None
@@ -53,6 +56,10 @@ class EngageGate:
         return (self.engage_gesture, self.disengage_gesture)
 
     def update(self, gestures: Iterable[GestureType], now: float) -> bool:
+        with self._lock:
+            return self._update(gestures, now)
+
+    def _update(self, gestures: Iterable[GestureType], now: float) -> bool:
         """Feed the gestures of the hands seen this frame (empty = no hand).
 
         Returns:
@@ -99,8 +106,9 @@ class EngageGate:
         return True
 
     def reset(self) -> None:
-        self.engaged = False
-        self.progress = 0.0
-        self._hold_start = None
-        self._interrupted = False
-        self._last_hand_seen = None
+        with self._lock:
+            self.engaged = False
+            self.progress = 0.0
+            self._hold_start = None
+            self._interrupted = False
+            self._last_hand_seen = None
