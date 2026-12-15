@@ -870,6 +870,7 @@ class ActionExecutor:
         self._scroll_last_y: Optional[float] = None
         self._scroll_acc = 0.0
         self._last_pinch_time = 0.0
+        self._pinch_hand_type = None  # which hand pinched last (a lost hand is told from an opened one)
         self._press_started = 0.0
         # Shell commands and webhooks can take seconds; they must never stall
         # the hand-tracking loop that calls execute().
@@ -970,6 +971,7 @@ class ActionExecutor:
                 # part. A short pinch is a click, a held one a drag.
                 now = time.monotonic()
                 self._last_pinch_time = now
+                self._pinch_hand_type = hand.hand_type
                 if hand.landmarks and len(hand.landmarks) > 8:
                     self._last_pointing_time = now
                     self._mouse_control.move(hand.landmarks[8][0], hand.landmarks[8][1], now)
@@ -1187,7 +1189,11 @@ class ActionExecutor:
         if pointer_active:
             if any(h.gesture == GestureType.OK_SIGN for h in hands):
                 return []  # still pinching
-            if not hands and now - self._last_pinch_time <= self.PINCH_LOST_GRACE_S:
+            # The pinching hand is *lost* when no hand of its type is visible (a visible hand that
+            # does not pinch has opened its fingers: that is a release). Another hand being in view
+            # does not make the loss any less brief.
+            lost = not any(h.hand_type == self._pinch_hand_type for h in hands)
+            if lost and now - self._last_pinch_time <= self.PINCH_LOST_GRACE_S:
                 return []  # hand lost for a moment: hold the button
         # fingers parted, hand gone for good, or control released
         held = now - self._press_started
