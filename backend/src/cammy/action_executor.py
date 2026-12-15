@@ -775,6 +775,12 @@ class MouseControlAction:
             self._rel_prev = None
             self._last_pixel = None  # absolute mode: the same pixel is a different place now
             self._history.clear()  # positions of the old area must not feed lag-compensated presses
+            # A press made in the old area: its pixel position and the offset derived from it
+            # mean nothing in the new one (the cursor would stay clamped at an edge). Drop the
+            # settle period and the offset; a held button then follows the finger in the new area.
+            self._press_time = 0.0
+            self._press_pos = (0.0, 0.0)
+            self._offset = (0.0, 0.0)
 
     def _get_screen_size(self) -> Tuple[int, int]:
         if self._hypr:

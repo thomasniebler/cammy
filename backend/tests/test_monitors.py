@@ -190,6 +190,16 @@ class TestMouseControlMonitors(unittest.TestCase):
         mc._sync_region()
         self.assertEqual(len(mc._history), 0)  # a pinch now cannot press at x=3456 of a 1920-wide screen
 
+    def test_a_press_made_in_the_old_area_is_rebased_when_the_area_changes(self):
+        mc = mouse_with([LAPTOP, EXTERNAL])
+        mc._press_time, mc._press_pos, mc._offset = 100.0, (2880.0, 1080.0), (12.0, -7.0)
+        mc.set_monitor("DP-1")
+        mc._sync_region()
+        # no settle period against a pixel of the old area, no offset that keeps the cursor clamped
+        self.assertEqual(mc._offset, (0.0, 0.0))
+        self.assertEqual(mc._press_pos, (0.0, 0.0))
+        self.assertEqual(mc._press_time, 0.0)
+
     def test_no_change_keeps_the_cursor_state(self):
         mc = mouse_with([LAPTOP, EXTERNAL])
         mc._sync_region()
