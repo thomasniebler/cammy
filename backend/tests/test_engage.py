@@ -1,0 +1,134 @@
+"""Tests for the pointer engage gate and its use in ActionExecutor."""
+
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+
+from cammy.common.engage import EngageGate
+from cammy.common.types import DetectedHand, GestureType, HandType
+from cammy.action_executor import ActionExecutor
+
+P, F, O = GestureType.POINTING, GestureType.FIST, GestureType.OPEN_PALM
+
+
+def run(gate, gesture, start, seconds, fps=30):
+    """Feed one gesture for some seconds; returns the time after."""
+    t = start
+    for _ in range(int(seconds * fps)):
+        gate.update([gesture] if gesture else [], t)
+        t += 1 / fps
+    return t
+
+
+class TestEngageGate(unittest.TestCase):
+    def test_engages_after_hold(self):
+        g = EngageGate(engage_hold_s=0.5)
+        t = run(g, O, 0, 0.3)
+        self.assertFalse(g.engaged)
+        self.assertGreater(g.progress, 0.4)
+        run(g, O, t, 0.4)
+        self.assertTrue(g.engaged)
+
+    def test_passing_palm_does_not_engage(self):
+        g = EngageGate(engage_hold_s=0.5)
+        t = run(g, O, 0, 0.3)
+        t = run(g, P, t, 0.5)  # hand moved on
+        run(g, O, t, 0.3)
+        self.assertFalse(g.engaged)
+
+    def test_flicker_during_hold_is_tolerated(self):
+        g = EngageGate(engage_hold_s=0.5, gap_tolerance_s=0.2)
+        t = run(g, O, 0, 0.2)
+        t = run(g, P, t, 0.1)  # 3 frames of something else
+        run(g, O, t, 0.4)
+        self.assertTrue(g.engaged)
+
+    def test_fist_releases(self):
+        g = EngageGate(engage_hold_s=0.2, disengage_hold_s=0.3)
+        t = run(g, O, 0, 0.4)
+        self.assertTrue(g.engaged)
+        t = run(g, P, t, 1.0)
+        self.assertTrue(g.engaged)  # pointing does not release
+        run(g, F, t, 0.4)
+        self.assertFalse(g.engaged)
+
+    def test_leaving_the_camera_releases_after_timeout(self):
+        g = EngageGate(engage_hold_s=0.2, lost_timeout_s=3.0)
+        t = run(g, O, 0, 0.4)
+        t = run(g, None, t, 2.0)
+        self.assertTrue(g.engaged)
+        run(g, None, t, 1.5)
+        self.assertFalse(g.engaged)
+
+    def test_update_reports_state_change_once(self):
+        g = EngageGate(engage_hold_s=0.1)
+        changes = [g.update([O], i / 30) for i in range(10)]
+        self.assertEqual(changes.count(True), 1)
+
+
+def hand(gesture):
+    return DetectedHand(
+        gesture=gesture,
+        gesture_confidence=0.9,
+        hand_type=HandType.RIGHT,
+        landmarks=[[0.5, 0.5, 0.0]] * 21,
+    )
+
+
+class TestExecutorWithGate(unittest.TestCase):
+    def _executor(self, engaged):
+        gate = EngageGate()
+        gate.engaged = engaged
+        ex = ActionExecutor(engage_gate=gate)
+        ex._mouse_control = mock.Mock()
+        return ex, gate
+
+    def test_pointing_ignored_while_idle(self):
+        ex, _ = self._executor(False)
+        ex.execute([hand(P)])
+        ex._mouse_control.move.assert_not_called()
+
+    def test_pointing_moves_cursor_while_engaged(self):
+        ex, _ = self._executor(True)
+        ex.execute([hand(P)])
+        ex._mouse_control.move.assert_called_once()
+
+    def test_click_needs_engagement(self):
+        ex, _ = self._executor(False)
+        ex.execute([hand(GestureType.OK_SIGN)])
+        ex._mouse_control.click.assert_not_called()
+
+    def test_reserved_gestures_do_not_trigger_mapped_actions(self):
+        ex, _ = self._executor(True)
+        with mock.patch.object(ex, "_execute_action") as run_action:
+            ex.execute([hand(O)])
+            ex.execute([hand(F)])
+        run_action.assert_not_called()
+
+    def test_without_gate_behaviour_is_unchanged(self):
+        ex = ActionExecutor()
+        ex._mouse_control = mock.Mock()
+        ex.execute([hand(P)])
+        ex._mouse_control.move.assert_called_once()
+        self.assertTrue(ex.engaged)
+
+    def test_state_changes_are_broadcast(self):
+        ex, gate = self._executor(False)
+        gate._engage_hold_s = 0.0
+        events = []
+        ex.set_on_action_executed(events.append)
+        ex.execute([hand(O)])
+        self.assertIn({"type": "pointer_state", "engaged": True, "progress": 0.0}, events)
+
+    def test_releasing_resets_the_tracker(self):
+        ex, gate = self._executor(True)
+        gate._disengage_hold_s = 0.0
+        ex.execute([hand(F)])
+        ex._mouse_control.reset_smoothing.assert_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

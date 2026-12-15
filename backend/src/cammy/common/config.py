@@ -56,6 +56,15 @@ class ActionConfig:
     # How far ahead of the tracked finger the cursor is placed, to cancel the
     # camera-to-cursor delay. 0 = off; above ~40 the cursor gets jittery.
     pointer_lookahead_ms: float = 20.0
+    # Pointer control only works while engaged: hold `engage_gesture` for
+    # `engage_hold_ms` to take over the mouse, hold `disengage_gesture` (or leave
+    # the camera for `engage_lost_timeout_s`) to release it. The two gestures are
+    # then reserved and do not trigger their mapped actions. False = always on.
+    require_engage: bool = True
+    engage_gesture: str = "open_palm"
+    disengage_gesture: str = "fist"
+    engage_hold_ms: int = 500
+    engage_lost_timeout_s: float = 3.0
 
     def to_dict(self) -> Dict:
         return asdict(self)
