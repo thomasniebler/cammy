@@ -32,6 +32,8 @@ class TestEngageGate(unittest.TestCase):
         g.update([F], 0.4)  # palm gone for 0.2 s: still within tolerance
         self.assertFalse(g.update([P], 0.7))  # 0.5 s since the last palm: expired, a new hold begins
         self.assertEqual(g.progress, 0.0)
+        g.update([P], 0.9)
+        g.update([P], 1.1)
         self.assertTrue(g.update([P], 1.25))
 
     def test_engages_after_hold(self):
