@@ -189,3 +189,13 @@ once dispatched; failures are logged by the handler. An action that is still que
 running is not started again (no backlog when a command is slower than its cooldown), and
 a queued action is dropped if actions get disabled before it starts. `ActionExecutor.shutdown()`
 (called by `CammyApp.stop()`) disables actions, cancels queued ones and refuses new ones.
+
+## Relative pointer mode (`action.pointer_mode = "relative"`)
+`MouseControlAction._move_relative()` moves the cursor by the finger's movement instead of putting
+it where the finger is, like a touchpad: gain from `_gain(speed)` (`pointer_gain_min` at rest to
+`pointer_gain_max` from `RELATIVE_FAST_SPEED`, smoothstep). The state is `_rel_pos` (cursor, screen
+pixels) and `_rel_prev` (last finger sample); both are dropped by `reset_smoothing()` / a changed
+screen area, and the next sample re-reads the real cursor (`_read_cursor`: Hyprland `j/cursorpos`
+or pyautogui) and seeds `_cursor` and `_history` from it without sending a move. While a press
+settles the cursor holds still and the held position is still appended to `_history`, so a quick
+second pinch (lag-compensated by `press_lag_ms`) lands on the true trajectory.

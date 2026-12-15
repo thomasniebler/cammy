@@ -773,7 +773,10 @@ class MouseControlAction:
             self._history.append((now, x, y))
             return ActionResult.SUCCESS
         if self.button_down and now - self._press_time < self.PRESS_SETTLE_S:
-            return ActionResult.SUCCESS  # hold still while the press settles
+            # hold still while the press settles; keep recording where the cursor is, so a
+            # lag-compensated press right after a release finds the held position in the history
+            self._history.append((now, int(self._rel_pos[0]), int(self._rel_pos[1])))
+            return ActionResult.SUCCESS
         span = 1.0 - 2.0 * self._margin
         dfx, dfy = target[0] - prev[0], target[1] - prev[1]
         speed = math.hypot(dfx, dfy) / max(now - prev[2], 1.0 / 120.0)
