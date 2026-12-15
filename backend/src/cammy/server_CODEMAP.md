@@ -50,6 +50,10 @@ src/cammy/server.py
 | GET | `/metrics` | Live metrics: camera `fps`, `rates` (hand/face frames per second), per-stage latency incl. `hand_end_to_end` (capture → reaction) |
 | GET | `/gestures/mapping` | Get gesture mappings |
 | POST | `/gestures/mapping` | Set gesture mapping |
+| GET | `/monitors` | Monitor discovery: `{supported, target, active: {name,x,y,width,height}, monitors: [...]}`; `supported` is false (empty list) without the Hyprland backend; refreshes the layout |
+| POST | `/monitor` | Select the screen area the camera maps onto `{target}`: `focused`, `all` or a monitor name; applied at once and persisted as `action.pointer_monitor` (422 for an unknown target or when unsupported, nothing persisted) |
+| GET | `/action/status` | Switches and pointer state: `{enabled, mouse_control, engaged, button_down}` (used by `cammy-ctl`) |
+| POST | `/action/enable`, `/action/disable` | Gesture/pointer control on / off; disable is the kill switch (releases a held button, drops the engaged pointer) |
 | GET | `/gestures/samples` | Taught gesture samples per gesture, whether the learned classifier is `active`, and a running `capture` |
 | POST | `/gestures/samples/{gesture}/capture` | Start recording the next frames of the first hand as examples of `gesture` (202; 422 unknown gesture / no hand pipeline) |
 | DELETE | `/gestures/samples/{gesture}` | Forget the examples of `gesture` |

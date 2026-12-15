@@ -415,15 +415,24 @@ class HyprlandPointer:
 
     Moves via the Hyprland IPC socket (``dispatch movecursor X Y``, absolute
     layout coordinates) and clicks via ``ydotool`` (needs ydotoold running).
-    The camera is mapped onto one monitor: ``$CAMMY_MONITOR`` if set, else the
-    monitor that is focused when the backend starts.
+    The camera is mapped onto one monitor (by name, or ``focused``) or onto all
+    of them (``all``); ``$CAMMY_MONITOR`` overrides the configured target. The
+    layout is re-read every couple of seconds, so plugging a monitor in or out
+    or moving focus is picked up while running.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, target: str = "focused") -> None:
         import os
         import shutil
 
         self.available = False
+        self.target = target or "focused"
+        self.monitors: List[Dict[str, Any]] = []
+        self.region_generation = 0  # bumped whenever the mapped screen area changes
+        # Held while the region changes and while a cursor position is computed from it and sent:
+        # a monitor change from an API thread can then never land between the two
+        self.region_lock = threading.RLock()
+        self._last_refresh = time.monotonic()
         self._sock_path: Optional[str] = None
         self._ydotool: Optional[str] = None
         self._env: Dict[str, str] = {}
@@ -444,7 +453,7 @@ class HyprlandPointer:
         if not os.path.exists(self._sock_path):
             return
         try:
-            self._load_monitor(os.environ.get("CAMMY_MONITOR"))
+            self._load_monitor(os.environ.get("CAMMY_MONITOR") or target)
         except Exception as e:
             logger.warning(f"Hyprland monitor lookup failed: {e}")
             return
@@ -454,24 +463,102 @@ class HyprlandPointer:
             self._ydotool = None
         logger.info(f"Hyprland pointer control on {self.monitor} {self.size} at {self.origin}")
 
-    def _load_monitor(self, wanted: Optional[str]) -> None:
-        import subprocess
-
-        out = subprocess.run(
-            ["hyprctl", "monitors", "-j"], capture_output=True, text=True, timeout=3, check=True
-        ).stdout
-        monitors = json.loads(out)
-        chosen = next((m for m in monitors if m["name"] == wanted), None) if wanted else None
-        chosen = chosen or next((m for m in monitors if m.get("focused")), monitors[0])
-        scale = chosen.get("scale", 1.0) or 1.0
-        self.monitor = chosen["name"]
-        self.origin = (int(chosen["x"]), int(chosen["y"]))
-        width, height = chosen["width"], chosen["height"]
+    @staticmethod
+    def monitor_geometry(monitor: Dict[str, Any]) -> Tuple[int, int, int, int]:
+        """(x, y, width, height) of a ``hyprctl monitors -j`` entry in layout pixels."""
+        scale = monitor.get("scale", 1.0) or 1.0
+        width, height = monitor["width"], monitor["height"]
         # Hyprland reports the untransformed pixel size; for 90/270 degree
         # rotations (transform 1, 3 and the flipped 5, 7) logical width/height swap.
-        if int(chosen.get("transform", 0) or 0) % 2 == 1:
+        if int(monitor.get("transform", 0) or 0) % 2 == 1:
             width, height = height, width
-        self.size = (int(width / scale), int(height / scale))
+        return int(monitor["x"]), int(monitor["y"]), int(width / scale), int(height / scale)
+
+    @classmethod
+    def choose_region(
+        cls, monitors: List[Dict[str, Any]], target: str
+    ) -> Tuple[str, Tuple[int, int], Tuple[int, int]]:
+        """Pick the screen area the camera maps onto.
+
+        Args:
+            monitors: ``hyprctl monitors -j`` entries
+            target: ``"all"`` (bounding box of every monitor), ``"focused"``
+                (the focused monitor) or a monitor name (falls back to focused
+                if there is no such monitor, e.g. it was unplugged)
+
+        Returns:
+            (label, origin, size) in layout pixels
+        """
+        if not monitors:
+            raise ValueError("no monitors")
+        if target == "all":
+            boxes = [cls.monitor_geometry(m) for m in monitors]
+            left = min(b[0] for b in boxes)
+            top = min(b[1] for b in boxes)
+            right = max(b[0] + b[2] for b in boxes)
+            bottom = max(b[1] + b[3] for b in boxes)
+            return "all", (left, top), (right - left, bottom - top)
+        chosen = next((m for m in monitors if m["name"] == target), None)
+        chosen = chosen or next((m for m in monitors if m.get("focused")), monitors[0])
+        x, y, width, height = cls.monitor_geometry(chosen)
+        return chosen["name"], (x, y), (width, height)
+
+    def _load_monitor(self, wanted: Optional[str]) -> None:
+        self.target = wanted or "focused"
+        self._apply_monitors(json.loads(self._request("j/monitors")))
+
+    def _apply_monitors(self, monitors: List[Dict[str, Any]]) -> bool:
+        """Update the mapped region from a monitor list; True if it changed."""
+        self.monitors = [
+            dict(zip(("x", "y", "width", "height"), self.monitor_geometry(m)),
+                 name=m["name"], focused=bool(m.get("focused")))
+            for m in monitors
+        ]
+        label, origin, size = self.choose_region(monitors, self.target)
+        with self.region_lock:
+            changed = (label, origin, size) != (getattr(self, "monitor", None), self.origin, self.size)
+            self.monitor, self.origin, self.size = label, origin, size
+            if changed:
+                self.region_generation += 1  # lets every consumer notice, whoever triggered the refresh
+        return changed
+
+    # Monitors are re-read at most this often (hotplug, layout changes, focus)
+    MONITOR_REFRESH_S = 2.0
+
+    def refresh(self, now: float, force: bool = False) -> bool:
+        """Re-read the monitor layout (throttled). True if the mapped region changed."""
+        if not force and now - self._last_refresh < self.MONITOR_REFRESH_S:
+            return False
+        self._last_refresh = now
+        try:
+            changed = self._apply_monitors(json.loads(self._request("j/monitors")))
+        except Exception as e:
+            logger.debug(f"Monitor refresh failed: {e}")
+            return False
+        if changed:
+            logger.info(f"Pointer now maps to {self.monitor} {self.size} at {self.origin}")
+        return changed
+
+    def set_target(self, target: str) -> None:
+        """Map the camera onto ``"focused"``, ``"all"`` or a monitor name."""
+        self.target = target or "focused"
+        self.refresh(time.monotonic(), force=True)
+
+    def _request(self, command: str) -> str:
+        """One IPC request; returns the whole answer."""
+        import socket
+
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(1.0)
+            sock.connect(self._sock_path)
+            sock.sendall(command.encode())
+            chunks = []
+            while True:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+        return b"".join(chunks).decode()
 
     def _dispatch(self, command: str) -> bool:
         import socket
@@ -483,15 +570,9 @@ class HyprlandPointer:
             return sock.recv(256).decode().strip() == "ok"
 
     def cursor_pos(self) -> Optional[Tuple[int, int]]:
-        """Current cursor position on the mapped monitor (None if unknown)."""
-        import socket
-
+        """Current cursor position in the mapped area (None if unknown)."""
         try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-                sock.settimeout(1.0)
-                sock.connect(self._sock_path)
-                sock.sendall(b"j/cursorpos")
-                data = json.loads(sock.recv(256).decode())
+            data = json.loads(self._request("j/cursorpos"))
             return int(data["x"]) - self.origin[0], int(data["y"]) - self.origin[1]
         except Exception:
             return None
@@ -587,6 +668,7 @@ class MouseControlAction:
         gain_min: float = 0.6,
         gain_max: float = 2.5,
         tracker_params: Optional[Dict[str, float]] = None,
+        monitor: str = "focused",
     ):
         """Initialize mouse control action.
 
@@ -605,6 +687,7 @@ class MouseControlAction:
             gain_min: Relative mode: cursor movement per finger movement at rest.
             gain_max: Relative mode: the same at ``RELATIVE_FAST_SPEED`` and above.
             tracker_params: Overrides for ``FingerTracker`` (unknown keys are ignored)
+            monitor: Screen area (Hyprland only): ``"focused"``, ``"all"`` or a monitor name
         """
         self._relative = mode == "relative"
         self._gain_min = gain_min
@@ -641,9 +724,11 @@ class MouseControlAction:
 
         # Prefer the native compositor backend: pyautogui may import fine under
         # XWayland yet only reach X11 windows.
-        pointer = HyprlandPointer()
+        self._region_gen = 0
+        pointer = HyprlandPointer(monitor)
         if pointer.available:
             self._hypr = pointer
+            self._region_gen = pointer.region_generation
             logger.info("MouseControlAction using Hyprland backend")
 
         if self._hypr is None and PYAUTOGUI_AVAILABLE:
@@ -655,6 +740,53 @@ class MouseControlAction:
             logger.info("MouseControlAction initialized")
         elif self._hypr is None:
             logger.warning("pyautogui not available for mouse control")
+
+    def monitor_info(self) -> Dict[str, Any]:
+        """Monitors and the area the camera maps onto (empty without Hyprland)."""
+        if not self._hypr:
+            return {"supported": False, "target": None, "active": None, "monitors": []}
+        self._hypr.refresh(time.monotonic(), force=True)
+        return {
+            "supported": True,
+            "target": self._hypr.target,
+            "active": {
+                "name": self._hypr.monitor,
+                "x": self._hypr.origin[0],
+                "y": self._hypr.origin[1],
+                "width": self._hypr.size[0],
+                "height": self._hypr.size[1],
+            },
+            "monitors": list(self._hypr.monitors),
+        }
+
+    def set_monitor(self, target: str) -> bool:
+        """Map the camera onto ``"focused"``, ``"all"`` or a known monitor name."""
+        if not self._hypr:
+            return False
+        names = [m["name"] for m in self._hypr.monitors]
+        if target not in ("focused", "all") and target not in names:
+            return False
+        self._hypr.set_target(target)  # the hand thread notices through region_generation
+        return True
+
+    def _sync_region(self) -> None:
+        """Pick up a changed screen area (hotplug, focus, or a selection made over the API)."""
+        if not self._hypr:
+            return
+        self._hypr.refresh(time.monotonic())
+        if self._hypr.region_generation != self._region_gen:
+            self._region_gen = self._hypr.region_generation
+            self._rel_pos = None  # relative mode: find the real cursor again
+            self._rel_prev = None
+            self._last_pixel = None  # absolute mode: the same pixel is a different place now
+            self._history.clear()  # positions of the old area must not feed lag-compensated presses
+            # A press made in the old area: its pixel position and the offset derived from it
+            # mean nothing in the new one (the cursor would stay clamped at an edge). Drop the
+            # settle period and the offset; a held button then follows the finger in the new area.
+            self._press_time = 0.0
+            self._press_pos = (0.0, 0.0)
+            self._offset = (0.0, 0.0)
+            self._offset_pending = False
 
     def _get_screen_size(self) -> Tuple[int, int]:
         if self._hypr:
@@ -741,13 +873,25 @@ class MouseControlAction:
     # Time constant of the offset fade after a drag ends
     OFFSET_FADE_S = 0.25
 
+    def _region_guard(self):
+        """Keeps the mapped region fixed while a position is computed and sent."""
+        import contextlib
+
+        lock = getattr(self._hypr, "region_lock", None) if self._hypr else None
+        return lock if lock is not None else contextlib.nullcontext()
+
     def _move_to_track(self, now: Optional[float] = None) -> ActionResult:
+        with self._region_guard():
+            return self._move_to_track_locked(now)
+
+    def _move_to_track_locked(self, now: Optional[float] = None) -> ActionResult:
         if not self._pyautogui and not self._hypr:
             return ActionResult.SKIP
         target = self._tracker.predicted(self._lookahead_s)
         if target is None:
             return ActionResult.SKIP
         now = time.monotonic() if now is None else now
+        self._sync_region()
         screen_w, screen_h = self._get_screen_size()
         if self._relative:
             return self._move_relative(target, now, screen_w, screen_h)
@@ -979,6 +1123,7 @@ class ActionExecutor:
         scroll_gesture: Optional[GestureType] = GestureType.PEACE,
         scroll_gain: float = 30.0,
         pointer_mode: str = "absolute",
+        pointer_monitor: str = "focused",
         pointer_gain_min: float = 0.6,
         pointer_gain_max: float = 2.5,
         tracker_params: Optional[Dict[str, float]] = None,
@@ -1012,6 +1157,7 @@ class ActionExecutor:
             margin=pointer_margin,
             lookahead_ms=pointer_lookahead_ms,
             mode=pointer_mode,
+            monitor=pointer_monitor,
             gain_min=pointer_gain_min,
             gain_max=pointer_gain_max,
             tracker_params=tracker_params,
@@ -1044,6 +1190,12 @@ class ActionExecutor:
         self._on_action_executed: Optional[Callable[[Dict[str, Any]], None]] = None
         self._notified_progress = 0.0
         self._notified_at = 0.0
+
+    def monitor_info(self) -> Dict[str, Any]:
+        return self._mouse_control.monitor_info()
+
+    def set_monitor(self, target: str) -> bool:
+        return self._mouse_control.set_monitor(target)
 
     def set_on_action_executed(self, callback: Optional[Callable[[Dict[str, Any]], None]]) -> None:
         """Set a callback invoked after each executed action.
@@ -1550,6 +1702,7 @@ def create_action_executor(
     scroll_gesture: Optional[GestureType] = GestureType.PEACE,
     scroll_gain: float = 30.0,
     pointer_mode: str = "absolute",
+    pointer_monitor: str = "focused",
     pointer_gain_min: float = 0.6,
     pointer_gain_max: float = 2.5,
     tracker_params: Optional[Dict[str, float]] = None,
@@ -1568,6 +1721,7 @@ def create_action_executor(
         scroll_gesture: Gesture that scrolls (None = off)
         scroll_gain: Wheel steps per frame height of hand movement
         pointer_mode: "absolute" or "relative"
+        pointer_monitor: "focused", "all" or a monitor name (Hyprland)
         pointer_gain_min: Relative mode gain at rest
         pointer_gain_max: Relative mode gain at high finger speed
         tracker_params: Overrides for the fingertip tracker
@@ -1587,6 +1741,7 @@ def create_action_executor(
         scroll_gesture=scroll_gesture,
         scroll_gain=scroll_gain,
         pointer_mode=pointer_mode,
+        pointer_monitor=pointer_monitor,
         pointer_gain_min=pointer_gain_min,
         pointer_gain_max=pointer_gain_max,
         tracker_params=tracker_params,

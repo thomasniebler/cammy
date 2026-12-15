@@ -65,6 +65,16 @@ Speed-related settings:
   It runs as a helper process under the *system* Python (needs PyGObject, GTK 3
   and gtk-layer-shell, e.g. Debian/Ubuntu `python3-gi gir1.2-gtklayershell-0.1`)
   and switches itself off, with a log line, if those or Wayland are missing.
+- `action.pointer_monitor` (default `focused`, Hyprland only): the screen area the
+  camera frame maps onto: `focused` (the focused monitor, follows focus), `all`
+  (every monitor as one area: the bounding box of the layout, so with monitors
+  of different sizes the camera corners can land in an empty gap, where the
+  compositor clamps the cursor) or a monitor name such as `DP-1`. A named
+  monitor that is unplugged falls back to the focused one and is used again
+  when it returns. The layout (hotplug, resolution/scale/rotation changes,
+  focus) is re-read every 2 s while running. Switch it in the UI under the
+  camera picker ("Screen") or via `POST /api/monitor {"target": ...}`
+  (`GET /api/monitors` lists them); `$CAMMY_MONITOR` overrides the config.
 - `action.pointer_margin` (default `0.12`): border of the camera frame the finger
   pointer ignores on each side. The hand is tracked badly at the frame edge, so the
   screen edges are reached from inside the frame. `0` uses the whole frame.

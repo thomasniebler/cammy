@@ -82,6 +82,9 @@ class ActionConfig:
     # (slow = precise, fast = covers the screen; lift and re-engage the hand
     # to reposition it without moving the cursor).
     pointer_mode: str = "absolute"
+    # Screen area the camera maps onto (Hyprland): "focused" (follows focus), "all"
+    # (every monitor as one area) or a monitor name such as "DP-1". $CAMMY_MONITOR overrides.
+    pointer_monitor: str = "focused"
     # Relative mode: cursor movement per finger movement when slow / when fast
     pointer_gain_min: float = 0.6
     pointer_gain_max: float = 2.5

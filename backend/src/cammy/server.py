@@ -364,6 +364,9 @@ class RestAPI:
         class CameraSelect(BaseModel):
             device_index: int
 
+        class MonitorSelect(BaseModel):
+            target: str  # "focused", "all" or a monitor name
+
         class GestureMapping(BaseModel):
             gesture: str
             action: str
@@ -599,6 +602,25 @@ class RestAPI:
             if not self._commands_manager.delete_command(name):
                 raise HTTPException(status_code=404, detail=f"Command '{name}' not found")
             return None
+
+        @app.get("/api/monitors")
+        async def get_monitors():
+            if not self._action_executor:
+                raise HTTPException(status_code=500, detail="Action executor not set")
+            loop = asyncio.get_event_loop()
+            return await loop.run_in_executor(None, self._action_executor.monitor_info)
+
+        @app.post("/api/monitor")
+        async def select_monitor(sel: MonitorSelect):
+            if not self._action_executor:
+                raise HTTPException(status_code=500, detail="Action executor not set")
+            loop = asyncio.get_event_loop()
+            ok = await loop.run_in_executor(None, self._action_executor.set_monitor, sel.target)
+            if not ok:
+                raise HTTPException(status_code=422, detail=f"Unknown monitor target {sel.target!r}")
+            if self._config_manager:
+                self._config_manager.update({"action": {"pointer_monitor": sel.target}})
+            return {"status": "ok", "target": sel.target}
 
         @app.post("/api/action/enable")
         async def enable_actions():
