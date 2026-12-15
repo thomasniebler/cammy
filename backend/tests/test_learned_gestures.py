@@ -144,12 +144,28 @@ class TestLearned(unittest.TestCase):
         weird = make_hand("open", self.rnd)  # never taught
         self.assertIsNone(m.predict(weird))
 
-    def test_neutral_class_maps_to_unknown(self):
+    def test_neutral_class_maps_to_none(self):
         m = LearnedGestures(self.path)
         self.teach(m, "point", "pointing")
         self.teach(m, "open", NEUTRAL)
         got, _ = m.predict(make_hand("open", self.rnd))
-        self.assertEqual(got, GestureType.UNKNOWN)
+        self.assertEqual(got, GestureType.NONE)
+
+    def test_clearing_a_gesture_cancels_its_recording(self):
+        m = LearnedGestures(self.path)
+        self.teach(m, "point", "pointing")
+        self.assertTrue(m.start_capture("pointing", frames=40))
+        m.clear("pointing")
+        self.assertIsNone(m.capture_status())
+        m.offer_frame(make_hand("point", self.rnd))  # a frame arriving after the clear
+        self.assertEqual(m.counts().get("pointing", 0), 0)
+
+    def test_clearing_another_gesture_keeps_the_recording(self):
+        m = LearnedGestures(self.path)
+        self.teach(m, "point", "pointing")
+        m.start_capture("fist", frames=5)
+        m.clear("pointing")
+        self.assertEqual(m.capture_status()["gesture"], "fist")
 
     def test_samples_persist_and_can_be_cleared(self):
         m = LearnedGestures(self.path)

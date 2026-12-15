@@ -100,6 +100,7 @@ class TestSinglePointerHand(unittest.TestCase):
         self.ex.execute([hand(a, GestureType.POINTING, 0.95), hand(b, pinch, 0.80)])
         self.assertFalse(self.mouse.button_down)
 
+
 class TestPointerDebugMessages(unittest.TestCase):
     def test_debug_state_is_sent_while_pointing_and_ended_once(self):
         ex = ActionExecutor()

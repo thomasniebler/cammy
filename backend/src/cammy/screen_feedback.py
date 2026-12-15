@@ -49,6 +49,8 @@ class FeedbackState:
             was_engaged = self.engaged
             self.engaged = bool(message.get("engaged"))
             if self.engaged:
+                if was_engaged:
+                    return None  # a heartbeat repeating "engaged": keep the tracker-derived state
                 return self._set("engaged")
             progress = float(message.get("progress", 0.0))
             if progress > 0:

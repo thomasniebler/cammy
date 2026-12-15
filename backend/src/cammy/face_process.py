@@ -16,6 +16,7 @@ CODEMAP:
 - _child_main(): the child's request loop
 """
 
+import contextlib
 import importlib
 import multiprocessing as mp
 import os
@@ -36,21 +37,57 @@ logger = setup_logger(__name__)
 DEFAULT_FACTORY = "cammy.face_pipeline:create_face_pipeline"
 
 
+THREAD_LIMIT_VARS = (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+    "TF_NUM_INTRAOP_THREADS",
+)
+_env_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def _thread_limits_in_environment(threads: int):
+    """Put the BLAS/OpenMP/TensorFlow thread limits into the environment the child is spawned with.
+
+    The spawned interpreter imports NumPy (and so initialises OpenBLAS) while unpickling the
+    target, before ``_child_main`` runs, so limits set inside the child would be too late.
+    The parent's own environment is restored right after the spawn.
+    """
+    if threads <= 0:
+        yield
+        return
+    with _env_lock:
+        saved = {var: os.environ.get(var) for var in THREAD_LIMIT_VARS + ("TF_NUM_INTEROP_THREADS",)}
+        for var in THREAD_LIMIT_VARS:
+            os.environ[var] = str(threads)
+        os.environ["TF_NUM_INTEROP_THREADS"] = "1"
+        try:
+            yield
+        finally:
+            for var, value in saved.items():
+                if value is None:
+                    os.environ.pop(var, None)
+                else:
+                    os.environ[var] = value
+
+
 def _child_main(conn, factory: str, kwargs: Dict[str, Any], nice: int, threads: int, sys_path: List[str]) -> None:
     """Child process: own the face pipeline and answer requests until closed."""
     for entry in sys_path:
         if entry not in sys.path:
             sys.path.append(entry)
-    if threads > 0:
-        for var in ("OMP_NUM_THREADS", "TF_NUM_INTRAOP_THREADS", "OPENBLAS_NUM_THREADS"):
-            os.environ[var] = str(threads)
-        os.environ["TF_NUM_INTEROP_THREADS"] = "1"
     if nice:
         try:
             os.nice(nice)
         except (OSError, AttributeError):
             pass
     try:
+        kwargs = dict(kwargs)
+        identity_dir = kwargs.pop("identity_dir", None)
+        if identity_dir is not None:
+            kwargs["identity_store"] = IdentityStore(Path(identity_dir))
         module_name, _, attr = factory.partition(":")
         pipeline = getattr(importlib.import_module(module_name), attr)(**kwargs)
         if threads > 0:
@@ -118,7 +155,7 @@ class FaceProcess:
         startup_timeout_s: float = 120.0,
     ) -> None:
         self._factory = factory
-        self._kwargs = factory_kwargs if factory_kwargs is not None else {
+        self._kwargs = dict(factory_kwargs) if factory_kwargs is not None else {
             "threshold": threshold,
             "max_faces": max_faces,
         }
@@ -133,6 +170,8 @@ class FaceProcess:
         self._closed = False
         self.last_latency_ms = 0.0
         self._store = _ReloadingIdentityStore(storage_dir)
+        # The child must read and write the very directory this proxy lists
+        self._kwargs["identity_dir"] = str(self._store.storage_dir)
         self._start()
 
     # ── Child management ───────────────────────────────────────────────────
@@ -146,7 +185,8 @@ class FaceProcess:
             name="CammyFaces",
         )
         self._last_start = time.monotonic()
-        proc.start()
+        with _thread_limits_in_environment(self._threads):
+            proc.start()
         child.close()
         self._proc, self._conn = proc, parent
         logger.info(f"Face process started (pid {proc.pid}, nice {self._nice}, {self._threads} threads)")

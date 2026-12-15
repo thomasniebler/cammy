@@ -145,6 +145,7 @@ def mouse_with(monitors, target="focused"):
     mc._rel_pos = (5.0, 5.0)
     mc._rel_prev = (0, 0, 0)
     mc._last_pixel = (10, 10)
+    mc._history = __import__("collections").deque([(0.5, 7, 7)], maxlen=64)
     mc._region_gen = mc._hypr.region_generation
     return mc
 
@@ -180,6 +181,13 @@ class TestMouseControlMonitors(unittest.TestCase):
         mc._sync_region()
         self.assertIsNone(mc._rel_pos)
         self.assertIsNone(mc._last_pixel)
+
+    def test_position_history_of_the_old_area_is_dropped(self):
+        mc = mouse_with([LAPTOP, EXTERNAL])
+        mc._history.append((1.0, 3456, 900))
+        mc.set_monitor("DP-1")
+        mc._sync_region()
+        self.assertEqual(len(mc._history), 0)  # a pinch now cannot press at x=3456 of a 1920-wide screen
 
     def test_no_change_keeps_the_cursor_state(self):
         mc = mouse_with([LAPTOP, EXTERNAL])
