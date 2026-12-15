@@ -870,7 +870,11 @@ class MouseControlAction:
         now = time.monotonic() if timestamp is None else timestamp
         x, y = self._position_at(now - lag_s)
         try:
-            self._send_cursor(x, y)
+            if self._send_cursor(x, y) == ActionResult.FAILURE:
+                # The button goes through another channel than the move: pressing now would
+                # act on whatever is under the cursor. Stay released; the next frame retries.
+                logger.warning("Press aborted: the cursor could not be moved to the press position")
+                return ActionResult.FAILURE
             if self._hypr:
                 if not self._hypr.button(True):
                     return ActionResult.FAILURE

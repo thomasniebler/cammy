@@ -82,6 +82,22 @@ class TestScoring(unittest.TestCase):
         self.assertEqual(set(params), set(tp.SEARCH_SPACE))
 
 
+class TestRejectionCount(unittest.TestCase):
+    def test_accepted_samples_are_not_counted_even_with_strong_smoothing(self):
+        # 300 samples at 60 Hz stepping between x=0.50 and x=0.54: the gate accepts all of them,
+        # but heavy smoothing leaves the filtered position far from each measurement
+        run = [(i / 60, 0.50 if (i // 15) % 2 == 0 else 0.54, 0.5) for i in range(300)]
+        params = dict(tp.defaults(), meas_noise=0.012, accel_rest=0.1)
+        score = tp.evaluate([run], params)
+        self.assertEqual(score.rejected, 0.0)
+
+    def test_real_gate_rejections_are_counted(self):
+        run = [(i / 60, 0.5, 0.5) for i in range(100)]
+        run[50] = (50 / 60, 0.95, 0.5)  # a one-frame glitch the gate throws away
+        score = tp.evaluate([run], tp.defaults())
+        self.assertAlmostEqual(score.rejected, 1 / 100)
+
+
 class TestCli(unittest.TestCase):
     def test_a_motionless_recording_has_zero_baseline_cost(self):
         with tempfile.TemporaryDirectory() as d:

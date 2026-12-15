@@ -186,6 +186,14 @@ class FaceEmbedder:
         except Exception as e:
             logger.warning(f"DeepFace init failed: {e}")
 
+    def warm_up(self) -> None:
+        """Load the model by embedding a dummy image (the first call is the slow one)."""
+        if not DEEPFACE_AVAILABLE:
+            return
+        started = time.perf_counter()
+        self.extract_embedding(np.zeros((112, 112, 3), dtype=np.uint8))
+        logger.info(f"Face embedder warmed up in {time.perf_counter() - started:.1f} s")
+
     def extract_embedding(self, face_image: np.ndarray) -> Optional[np.ndarray]:
         """Extract embedding from a face image.
 
@@ -477,6 +485,10 @@ class FacePipeline:
             faces.append(face)
 
         return faces
+
+    def warm_up(self) -> None:
+        """Load the models now (used by the face process before it reports ready)."""
+        self._embedder.warm_up()
 
     def get_identities(self) -> List[str]:
         """Get list of enrolled identities."""

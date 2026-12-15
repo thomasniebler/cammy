@@ -29,11 +29,13 @@ parent (main.py, server.py)                       child (spawned, name "CammyFac
 ## Lifecycle
 
 - `spawn` start method: a fresh interpreter, no shared TensorFlow/GIL state.
-- Ready handshake after the models load (`startup_timeout_s`); a child that does not
+- Ready handshake after the models load and are warmed up with a dummy embedding (`pipeline.warm_up()`,
+  under `startup_timeout_s`, so the first real request does not pay for model loading); a child that does not
   become ready is killed and replaced (restarts are rate limited to one per 5 s).
 - A request that is not answered within `request_timeout_s` kills and replaces the child.
 - A dead child is restarted on the next request; failures return "no faces" / `False`.
-- `close()` asks the child to exit, then kills it; no process is left behind.
+- `close()` asks the child to exit, then kills it; no process is left behind. It waits at most 0.5 s for
+  a request in flight and otherwise kills the child, which also releases the blocked request.
 - Blocking calls belong on their own thread (face loop, `run_in_executor` in the REST handlers).
 
 ## Child environment
