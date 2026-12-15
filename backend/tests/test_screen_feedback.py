@@ -178,6 +178,18 @@ class TestScreenFeedbackProcess(unittest.TestCase):
         self.assertFalse(fb.enabled)
         popen.assert_not_called()
 
+    def test_a_helper_that_never_reads_cannot_block_handle_or_close(self):
+        fb = ScreenFeedback(command=[sys.executable, "-c", "import time; time.sleep(60)"])
+        started = time.monotonic()
+        for i in range(20000):  # far more than a pipe holds: alternate states so each is sent
+            fb.handle(state(i % 2 == 0))
+        self.assertLess(time.monotonic() - started, 2.0)  # the hand thread was never held up
+        started = time.monotonic()
+        proc = fb._proc
+        fb.close()
+        self.assertLess(time.monotonic() - started, 4.0)
+        self.assertIsNotNone(proc.poll())  # the stuck helper was killed
+
     def test_close_ends_the_helper(self):
         fb = ScreenFeedback(command=self.helper())
         proc = fb._proc
