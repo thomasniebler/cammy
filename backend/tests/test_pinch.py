@@ -59,6 +59,12 @@ class TestPinchTracker(unittest.TestCase):
         tr.forget([], now=0.5)
         self.assertFalse(tr.update("R", landmarks(pinch_gap=0.08), now=0.53))  # must close again
 
+    def test_a_returning_hand_after_a_long_gap_without_cleanup_is_not_still_pinching(self):
+        # no forget() ran in between (camera frames stopped): update() itself expires the state
+        tr = PinchTracker(grace_s=0.3)
+        self.assertTrue(tr.update("R", landmarks(pinch_gap=0.05), now=0.0))
+        self.assertFalse(tr.update("R", landmarks(pinch_gap=0.08), now=2.0))  # ratio 0.4 after 2 s
+
     def test_missing_landmarks_is_not_a_pinch(self):
         self.assertFalse(PinchTracker().update("R", []))
 
