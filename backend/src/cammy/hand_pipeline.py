@@ -20,6 +20,7 @@ import cv2
 import numpy as np
 
 from .common.logging import setup_logger
+from .common.pinch import PinchTracker
 from .common.queue import ThreadSafeQueue
 from .common.metrics import SystemMetrics, LatencyTracker
 from .common.types import (
@@ -54,6 +55,8 @@ _HAND_MODEL_URL = (
 
 
 # Gestures reserved for mouse control and their minimum classifier confidence
+# Raw labels a pinch may take over (the others have their own meaning)
+PINCH_OVERRIDABLE = (GestureType.POINTING, GestureType.OK_SIGN, GestureType.UNKNOWN)
 MOUSE_GESTURES = (GestureType.POINTING, GestureType.OK_SIGN)
 MOUSE_GESTURE_MIN_CONFIDENCE = 0.65
 
@@ -398,6 +401,8 @@ class HandPipeline:
         self._stabilizer = GestureStabilizer()
         self._held_conf: Dict[str, float] = {}  # last score of each hand's stable gesture
 
+        self._pinch = PinchTracker()
+
         self._running = False
         self._input_queue: Optional[ThreadSafeQueue] = None
         self._output_queue: Optional[ThreadSafeQueue] = None
@@ -456,6 +461,8 @@ class HandPipeline:
 
         for gone in [k for k in self._held_conf if k not in stable]:
             del self._held_conf[gone]
+
+        self._pinch.forget([c[0] for c in classified])
         hands = []
         for key, landmarks, hand_type, confidence, raw_gesture, gesture_conf in classified:
             gesture = stable[key]
@@ -466,6 +473,18 @@ class HandPipeline:
                 gesture_conf = self._held_conf.get(key, 0.0)
             else:
                 self._held_conf[key] = gesture_conf
+            # A pinch is read from the landmarks directly (with hysteresis), so a
+            # mouse press starts and ends on the frame the fingers touch/part
+            # rather than after the label debounce. Hands showing a clearly
+            # different gesture (fist, open palm, ...) are left alone.
+            pinching = self._pinch.update(key, landmarks)
+            if pinching and raw_gesture in PINCH_OVERRIDABLE:
+                gesture, gesture_conf = GestureType.OK_SIGN, max(gesture_conf, 0.8)
+            elif not pinching and GestureType.OK_SIGN in (gesture, raw_gesture):
+                # The tracker (with hysteresis) decides what a pinch is: the raw OK label, which
+                # uses a fixed distance, must not start or prolong a press on its own. Pinch
+                # over: do not hold the OK label through the debounce either.
+                gesture = raw_gesture if raw_gesture != GestureType.OK_SIGN else GestureType.UNKNOWN
 
             # Store combined confidence for informational purposes; filter by gesture confidence only
             combined_conf = gesture_conf * confidence

@@ -19,8 +19,9 @@ import time
 import threading
 import json
 from concurrent.futures import ThreadPoolExecutor
+from collections import deque
 from pathlib import Path
-from typing import Optional, Dict, Any, Callable, List, Tuple
+from typing import Optional, Dict, Any, Callable, Deque, List, Tuple
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -484,16 +485,27 @@ class HyprlandPointer:
     def move_to(self, x: int, y: int) -> bool:
         return self._dispatch(f"dispatch movecursor {self.origin[0] + x} {self.origin[1] + y}")
 
-    def click(self) -> bool:
+    def _ydotool_run(self, *args: str) -> bool:
         if not self._ydotool:
             return False
         import subprocess
 
-        # 0xC0 = left button down + up
         r = subprocess.run(
-            [self._ydotool, "click", "0xC0"], env=self._env, capture_output=True, timeout=2
+            [self._ydotool, *args], env=self._env, capture_output=True, timeout=2
         )
         return r.returncode == 0
+
+    def click(self) -> bool:
+        # 0xC0 = left button down + up
+        return self._ydotool_run("click", "0xC0")
+
+    def button(self, down: bool) -> bool:
+        """Press (0x40) or release (0x80) the left button."""
+        return self._ydotool_run("click", "0x40" if down else "0x80")
+
+    def scroll(self, steps: int) -> bool:
+        """Wheel steps; positive = up."""
+        return self._ydotool_run("mousemove", "-w", "--", "0", str(int(steps)))
 
 
 class OneEuroFilter:
@@ -568,6 +580,18 @@ class MouseControlAction:
         self._lookahead_s = max(lookahead_ms, 0.0) / 1000.0
         self._last_pixel: Optional[Tuple[int, int]] = None
         self._tracker = FingerTracker()
+        # Where the cursor was lately, to press where the finger was before the
+        # pinch moved it (see press())
+        self._history: Deque[Tuple[float, float, float]] = deque(maxlen=90)
+        # Screen-pixel shift added to the finger-mapped position. It holds the
+        # cursor still while a press settles, carries a drag, and fades after it.
+        self._offset = (0.0, 0.0)
+        self._offset_time = 0.0
+        self._cursor = (0.0, 0.0)
+        self.button_down = False
+        self._press_time = 0.0
+        self._offset_pending = False  # a press happened and the offset has not been set yet
+        self._press_pos = (0.0, 0.0)
         # Opt-in recording of the raw fingertip stream (t,x,y per line; x already
         # mirrored) to tune the tracker on real finger paths offline.
         self._record = None
@@ -629,7 +653,7 @@ class MouseControlAction:
         if self._record:
             self._record.write(f"{now:.4f},{1.0 - norm_x:.5f},{norm_y:.5f}\n")
         self._tracker.update(1.0 - norm_x, norm_y, now)
-        return self._move_to_track()
+        return self._move_to_track(now)
 
     def coast(self, timestamp: Optional[float] = None) -> ActionResult:
         """The finger was not seen this frame: carry on along its trajectory."""
@@ -639,23 +663,46 @@ class MouseControlAction:
         if self._record:
             self._record.write(f"{now:.4f},,\n")  # a frame without a finger
         self._tracker.coast(now)
-        return self._move_to_track()
+        return self._move_to_track(now)
 
-    def _move_to_track(self) -> ActionResult:
+    # Seconds the cursor is held still after a press so the pinch closing
+    # (the fingertip drifts as the fingers meet) cannot move the click target
+    PRESS_SETTLE_S = 0.15
+    # Time constant of the offset fade after a drag ends
+    OFFSET_FADE_S = 0.25
+
+    def _move_to_track(self, now: Optional[float] = None) -> ActionResult:
         if not self._pyautogui and not self._hypr:
             return ActionResult.SKIP
         target = self._tracker.predicted(self._lookahead_s)
         if target is None:
             return ActionResult.SKIP
-        smooth_x = self._to_active(target[0])
-        smooth_y = self._to_active(target[1])
-
+        now = time.monotonic() if now is None else now
         screen_w, screen_h = self._get_screen_size()
+        abs_x = self._to_active(target[0]) * screen_w
+        abs_y = self._to_active(target[1]) * screen_h
+
+        if self.button_down and (self._offset_pending or now - self._press_time < self.PRESS_SETTLE_S):
+            # Settling: keep the cursor on the press position, whatever the finger does. The very
+            # first frame after a press always counts (it may arrive later than the settle time).
+            self._offset = (self._press_pos[0] - abs_x, self._press_pos[1] - abs_y)
+            self._offset_pending = False
+        elif not self.button_down and (self._offset[0] or self._offset[1]):
+            fade = math.exp(-max(now - self._offset_time, 0.0) / self.OFFSET_FADE_S)
+            self._offset = (self._offset[0] * fade, self._offset[1] * fade)
+            if abs(self._offset[0]) < 0.5 and abs(self._offset[1]) < 0.5:
+                self._offset = (0.0, 0.0)
+        self._offset_time = now
+
         # Clamp to the last pixel: 1.0 * width is one past the edge, which on a
         # multi-monitor layout is the neighbouring monitor.
-        screen_x = min(int(max(0.0, min(smooth_x, 1.0)) * screen_w), screen_w - 1)
-        screen_y = min(int(max(0.0, min(smooth_y, 1.0)) * screen_h), screen_h - 1)
+        screen_x = min(max(int(abs_x + self._offset[0]), 0), screen_w - 1)
+        screen_y = min(max(int(abs_y + self._offset[1]), 0), screen_h - 1)
+        self._history.append((now, screen_x, screen_y))
+        self._cursor = (screen_x, screen_y)
+        return self._send_cursor(screen_x, screen_y)
 
+    def _send_cursor(self, screen_x: int, screen_y: int) -> ActionResult:
         if (screen_x, screen_y) == self._last_pixel:
             return ActionResult.SUCCESS  # cursor is already there
         try:
@@ -670,6 +717,91 @@ class MouseControlAction:
         except Exception as e:
             logger.error(f"Mouse move failed: {e}")
             return ActionResult.FAILURE
+
+    def _position_at(self, when: float) -> Tuple[int, int]:
+        """Where the cursor was at ``when`` (oldest known if older, current if none)."""
+        best = None
+        for stamp, x, y in self._history:
+            if stamp <= when:
+                best = (int(x), int(y))
+            else:
+                break
+        if best is None:
+            best = (int(self._history[0][1]), int(self._history[0][2])) if self._history else (
+                int(self._cursor[0]),
+                int(self._cursor[1]),
+            )
+        return best
+
+    def press(self, lag_s: float = 0.15, timestamp: Optional[float] = None) -> ActionResult:
+        """Press the left button where the cursor was ``lag_s`` ago.
+
+        A pinch is recognised a few frames after it starts, and the fingertip
+        moves while the fingers close: pressing at the *current* position
+        misses the target. The cursor is put back to where it was before.
+        """
+        if not self._pyautogui and not self._hypr:
+            return ActionResult.SKIP
+        if self.button_down:
+            return ActionResult.SKIP
+        now = time.monotonic() if timestamp is None else timestamp
+        x, y = self._position_at(now - lag_s)
+        try:
+            if self._send_cursor(x, y) == ActionResult.FAILURE:
+                # The button goes through another channel than the move: pressing now would
+                # act on whatever is under the cursor. Stay released; the next frame retries.
+                logger.warning("Press aborted: the cursor could not be moved to the press position")
+                return ActionResult.FAILURE
+            if self._hypr:
+                if not self._hypr.button(True):
+                    return ActionResult.FAILURE
+            else:
+                self._pyautogui.mouseDown()
+        except Exception as e:
+            logger.error(f"Mouse press failed: {e}")
+            return ActionResult.FAILURE
+        self.button_down = True
+        self._press_time = now
+        self._offset_pending = True
+        self._press_pos = (float(x), float(y))
+        self._cursor = (x, y)
+        return ActionResult.SUCCESS
+
+    def release(self, timestamp: Optional[float] = None) -> ActionResult:
+        """Release the left button (no-op if it is not down)."""
+        if not self.button_down:
+            return ActionResult.SKIP
+        self._offset_time = time.monotonic() if timestamp is None else timestamp
+        try:
+            if self._hypr:
+                ok = self._hypr.button(False)
+            else:
+                self._pyautogui.mouseUp()
+                ok = True
+        except Exception as e:
+            logger.error(f"Mouse release failed: {e}")
+            ok = False
+        # Only a successful release clears the held state; after a failure the next
+        # release()/cleanup call retries, so the desktop is not left dragging.
+        if ok:
+            self.button_down = False
+            return ActionResult.SUCCESS
+        return ActionResult.FAILURE
+
+    def scroll(self, steps: int) -> ActionResult:
+        """Scroll the wheel by whole steps (positive = up)."""
+        if steps == 0:
+            return ActionResult.SKIP
+        try:
+            if self._hypr:
+                return ActionResult.SUCCESS if self._hypr.scroll(steps) else ActionResult.FAILURE
+            if self._pyautogui:
+                self._pyautogui.scroll(steps)
+                return ActionResult.SUCCESS
+        except Exception as e:
+            logger.error(f"Mouse scroll failed: {e}")
+            return ActionResult.FAILURE
+        return ActionResult.SKIP
 
     def click(self) -> ActionResult:
         """Perform a left-click at the current cursor position.
@@ -694,13 +826,11 @@ class MouseControlAction:
         """Reset filter state so the next move starts without lag."""
         self._tracker.reset()
         self._last_pixel = None
+        self._history.clear()
 
 
 class ActionExecutor:
     """Main action executor with gesture mapping and debouncing."""
-
-    # Cooldown for the built-in mouse click (OK_SIGN gesture), in milliseconds.
-    MOUSE_CLICK_COOLDOWN_MS: int = 800
 
     def __init__(
         self,
@@ -710,6 +840,9 @@ class ActionExecutor:
         pointer_margin: float = 0.12,
         pointer_lookahead_ms: float = 20.0,
         engage_gate: Optional[EngageGate] = None,
+        press_lag_ms: float = 150.0,
+        scroll_gesture: Optional[GestureType] = GestureType.PEACE,
+        scroll_gain: float = 30.0,
     ):
         """Initialize action executor.
 
@@ -721,6 +854,10 @@ class ActionExecutor:
             pointer_lookahead_ms: Pointer lookahead in milliseconds
             engage_gate: If given, the pointer only works while the gate is
                 engaged (its two gestures are reserved for it); None = always on
+            press_lag_ms: A pinch presses the button where the cursor was this long ago
+            scroll_gesture: Gesture that scrolls with vertical hand movement (None = off)
+            scroll_gain: Wheel steps per camera-frame height of hand movement
+                (negative inverts the direction)
         """
         self._mapper = mapper or ActionMapper()
         self._cooldown_ms = cooldown_ms
@@ -731,6 +868,14 @@ class ActionExecutor:
         self._mouse_control = MouseControlAction(margin=pointer_margin, lookahead_ms=pointer_lookahead_ms)
         self._last_pointing_time = 0.0
         self._engage_gate = engage_gate
+        self._press_lag_s = press_lag_ms / 1000.0
+        self._scroll_gesture = scroll_gesture
+        self._scroll_gain = scroll_gain
+        self._scroll_last_y: Optional[float] = None
+        self._scroll_acc = 0.0
+        self._last_pinch_time = 0.0
+        self._pinch_hand_type = None  # which hand pinched last (a lost hand is told from an opened one)
+        self._press_started = 0.0
         # Shell commands and webhooks can take seconds; they must never stall
         # the hand-tracking loop that calls execute().
         self._slow_actions = ThreadPoolExecutor(max_workers=2, thread_name_prefix="SlowAction")
@@ -775,6 +920,7 @@ class ActionExecutor:
         """
         self._update_engagement(hands)
         pointer_active = self._pointer_active
+        released = self._release_if_lost(hands, pointer_active)
 
         if not self._enabled or not hands:
             # Reset mouse smoothing when no hands are visible
@@ -782,17 +928,19 @@ class ActionExecutor:
                 self._mouse_control.reset_smoothing()  # disabled: no cursor output, not even coasting
             elif pointer_active:
                 self._pointer_lost()
-            return []
+            self._scroll_last_y, self._scroll_acc = None, 0.0  # a returning hand starts afresh
+            return list(released)
 
-        executed = []
+        executed = list(released)
 
-        # Reset smoothing when no hand is pointing this frame
-        if pointer_active and not any(h.gesture == GestureType.POINTING for h in hands):
-            if any(h.gesture == GestureType.OK_SIGN for h in hands):
-                pass  # a click is requested: hold the cursor where it is, do not glide away from the target
-            else:
-                self._pointer_lost()
+        # Reset smoothing when no hand is pointing (or pinching) this frame
+        if pointer_active and not any(
+            h.gesture in (GestureType.POINTING, GestureType.OK_SIGN) for h in hands
+        ):
+            self._pointer_lost()
 
+        scrolled = False
+        scroll_hand = self._select_scroll_hand(hands)
         for hand in hands:
             gesture = hand.gesture
             if gesture == GestureType.UNKNOWN or gesture == GestureType.NONE:
@@ -823,26 +971,29 @@ class ActionExecutor:
                 continue
 
             if self._mouse_enabled and gesture == GestureType.OK_SIGN:
-                # OK_SIGN (pinch) = left click with debounce
-                if self._check_cooldown("mouse_click", self.MOUSE_CLICK_COOLDOWN_MS):
-                    result = self._mouse_control.click()
-                    self._update_cooldown("mouse_click")
-                    if result != ActionResult.FAILURE:
-                        action = Action(
-                            action_type=ActionType.MOUSE_CLICK,
-                            action_name="mouse_click",
-                            payload={},
-                            timestamp=time.time(),
-                        )
-                        executed.append(action)
-                        self._notify_executed(
-                            action_name="mouse_click",
-                            label="Mouse click",
-                            gesture=gesture,
-                            timestamp=action.timestamp,
-                            cooldown_ms=self.MOUSE_CLICK_COOLDOWN_MS,
-                        )
-                # OK_SIGN is reserved for click; skip regular actions
+                # Pinch = left button: down while pinching, up when the fingers
+                # part. A short pinch is a click, a held one a drag.
+                now = time.monotonic()
+                self._last_pinch_time = now
+                self._pinch_hand_type = hand.hand_type
+                if hand.landmarks and len(hand.landmarks) > 8:
+                    self._last_pointing_time = now
+                    self._mouse_control.move(hand.landmarks[8][0], hand.landmarks[8][1], now)
+                if not self._mouse_control.button_down:
+                    if self._mouse_control.press(self._press_lag_s, now) == ActionResult.SUCCESS:
+                        self._press_started = now
+                continue
+
+            # Scroll: vertical movement of the scroll gesture turns the wheel
+            if (
+                self._mouse_enabled
+                and pointer_active
+                and self._scroll_gesture is not None
+                and gesture == self._scroll_gesture
+            ):
+                if hand is scroll_hand:  # one hand scrolls; the other is ignored, not mixed in
+                    self._scroll(hand)
+                    scrolled = True
                 continue
 
             # ── Regular gesture → action dispatch ─────────────────────────
@@ -877,6 +1028,9 @@ class ActionExecutor:
                     timestamp=action.timestamp,
                     cooldown_ms=action_config.cooldown_ms,
                 )
+
+        if not scrolled:
+            self._scroll_last_y, self._scroll_acc = None, 0.0
 
         return executed
 
@@ -963,8 +1117,10 @@ class ActionExecutor:
         self._enabled = True
 
     def disable(self) -> None:
-        """Disable action execution."""
+        """Disable action execution (a held mouse button is released)."""
         self._enabled = False
+        self._mouse_control.release()
+        self._mouse_control.reset_smoothing()
 
     def shutdown(self) -> None:
         """Stop for good: no new actions, queued slow actions are cancelled.
@@ -972,12 +1128,15 @@ class ActionExecutor:
         A shell command or webhook that is already running is left to finish.
         """
         self._enabled = False
+        # Never leave the desktop with a pressed button (a pinch may be in progress at SIGTERM)
+        self._mouse_control.release()
+        self._mouse_control.reset_smoothing()
         self._slow_actions.shutdown(wait=False, cancel_futures=True)
 
     @property
     def _pointer_active(self) -> bool:
         """Pointer control is on, and (if a gate is set) engaged."""
-        return self._mouse_enabled and (
+        return self._enabled and self._mouse_enabled and (
             self._engage_gate is None or self._engage_gate.engaged
         )
 
@@ -1023,6 +1182,79 @@ class ActionExecutor:
         except Exception as e:
             logger.warning(f"pointer_state callback failed: {e}")
 
+    # A pinch that is not seen for this long is released (hand lost mid-drag)
+    PINCH_LOST_GRACE_S: float = 0.3
+
+    def _release_if_lost(self, hands: List[DetectedHand], pointer_active: bool) -> List[Action]:
+        """Let go of the mouse button when the pinch is over or control is lost."""
+        if not self._mouse_control.button_down:
+            return []
+        now = time.monotonic()
+        if pointer_active:
+            if any(h.gesture == GestureType.OK_SIGN for h in hands):
+                return []  # still pinching
+            # The pinching hand is *lost* when no hand of its type is visible (a visible hand that
+            # does not pinch has opened its fingers: that is a release). Another hand being in view
+            # does not make the loss any less brief.
+            lost = not any(h.hand_type == self._pinch_hand_type for h in hands)
+            if lost and now - self._last_pinch_time <= self.PINCH_LOST_GRACE_S:
+                return []  # hand lost for a moment: hold the button
+        # fingers parted, hand gone for good, or control released
+        held = now - self._press_started
+        if self._mouse_control.release(now) == ActionResult.FAILURE:
+            logger.warning("Mouse button release failed; will retry")
+            return []
+        action = Action(
+            action_type=ActionType.MOUSE_CLICK,
+            action_name="mouse_click",
+            payload={"held_s": round(held, 2)},
+            timestamp=time.time(),
+        )
+        self._notify_executed(
+            action_name="mouse_click",
+            label="Mouse drag" if held > 0.4 else "Mouse click",
+            gesture=GestureType.OK_SIGN,
+            timestamp=action.timestamp,
+            cooldown_ms=0,
+        )
+        return [action]
+
+    def _select_scroll_hand(self, hands: List[DetectedHand]) -> Optional[DetectedHand]:
+        """The one hand that scrolls: the one at the height scrolling continues from, else the first."""
+        if self._scroll_gesture is None:
+            return None
+        candidates = [
+            h for h in hands
+            if h.gesture == self._scroll_gesture and h.landmarks and len(h.landmarks) > 12
+        ]
+        if not candidates:
+            return None
+        if self._scroll_last_y is None or len(candidates) == 1:
+            return max(candidates, key=lambda h: h.gesture_confidence)
+        return min(
+            candidates,
+            key=lambda h: abs((h.landmarks[8][1] + h.landmarks[12][1]) / 2.0 - self._scroll_last_y),
+        )
+
+    def _scroll(self, hand: DetectedHand) -> None:
+        if not hand.landmarks or len(hand.landmarks) < 13:
+            return
+        y = (hand.landmarks[8][1] + hand.landmarks[12][1]) / 2.0
+        if self._scroll_last_y is not None:
+            dy = self._scroll_last_y - y  # fingers up = positive = scroll up
+            if abs(dy) >= 0.002:  # ignore landmark jitter between two frames
+                self._scroll_acc += dy * self._scroll_gain
+                self._scroll_last_y = y
+            else:
+                # Too small to tell from jitter: keep the reference, so a slow, steady motion
+                # adds up over several frames until it exceeds the dead zone
+                y = self._scroll_last_y
+            steps = int(self._scroll_acc)
+            if steps:
+                self._scroll_acc -= steps
+                self._mouse_control.scroll(steps)
+        self._scroll_last_y = y
+
     # A pointing hand that vanishes for less than this keeps the cursor where
     # it is and the filter state; only a longer gap restarts the filter.
     POINTER_LOST_GRACE_S: float = 0.3
@@ -1042,6 +1274,7 @@ class ActionExecutor:
     def disable_mouse_control(self) -> None:
         """Disable finger-pointer mouse control."""
         self._mouse_enabled = False
+        self._mouse_control.release()
         self._mouse_control.reset_smoothing()
         logger.info("Mouse control disabled")
 
@@ -1069,6 +1302,9 @@ def create_action_executor(
     pointer_margin: float = 0.12,
     pointer_lookahead_ms: float = 20.0,
     engage_gate: Optional[EngageGate] = None,
+    press_lag_ms: float = 150.0,
+    scroll_gesture: Optional[GestureType] = GestureType.PEACE,
+    scroll_gain: float = 30.0,
 ) -> ActionExecutor:
     """Factory to create action executor.
 
@@ -1080,6 +1316,9 @@ def create_action_executor(
         pointer_margin: Unused frame border for the pointer
         pointer_lookahead_ms: Pointer lookahead in milliseconds
         engage_gate: Gate the pointer must be engaged through (None = always on)
+        press_lag_ms: Press the button where the cursor was this long ago
+        scroll_gesture: Gesture that scrolls (None = off)
+        scroll_gain: Wheel steps per frame height of hand movement
 
     Returns:
         ActionExecutor instance
@@ -1092,4 +1331,7 @@ def create_action_executor(
         pointer_margin=pointer_margin,
         pointer_lookahead_ms=pointer_lookahead_ms,
         engage_gate=engage_gate,
+        press_lag_ms=press_lag_ms,
+        scroll_gesture=scroll_gesture,
+        scroll_gain=scroll_gain,
     )

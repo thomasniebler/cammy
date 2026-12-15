@@ -519,66 +519,6 @@ class TestActionExecutorMouseControl(unittest.TestCase):
         # No Action objects returned (mouse move doesn't produce Action instances)
         self.assertEqual(len(actions), 0)
 
-    def test_ok_sign_triggers_click(self):
-        """OK_SIGN gesture should trigger a mouse click action."""
-        executor = ActionExecutor()
-
-        # Patch _mouse_control so no actual click occurs
-        clicks = []
-
-        class FakeMouseControl:
-            def click(self):
-                clicks.append(1)
-                return ActionResult.SUCCESS
-
-            def move(self, x, y):
-                return ActionResult.SUCCESS
-
-            def reset_smoothing(self):
-                pass
-
-        executor._mouse_control = FakeMouseControl()
-
-        hand = DetectedHand(
-            gesture=GestureType.OK_SIGN,
-            gesture_confidence=0.9,
-        )
-
-        actions = executor.execute([hand])
-
-        self.assertEqual(len(clicks), 1)
-        self.assertEqual(len(actions), 1)
-        self.assertEqual(actions[0].action_type, ActionType.MOUSE_CLICK)
-
-    def test_ok_sign_click_debounce(self):
-        """Second OK_SIGN within cooldown should not click again."""
-        executor = ActionExecutor()
-
-        clicks = []
-
-        class FakeMouseControl:
-            def click(self):
-                clicks.append(1)
-                return ActionResult.SUCCESS
-
-            def move(self, x, y):
-                return ActionResult.SUCCESS
-
-            def reset_smoothing(self):
-                pass
-
-        executor._mouse_control = FakeMouseControl()
-
-        hand = DetectedHand(
-            gesture=GestureType.OK_SIGN,
-            gesture_confidence=0.9,
-        )
-
-        executor.execute([hand])
-        executor.execute([hand])  # Immediate repeat – should be debounced
-
-        self.assertEqual(len(clicks), 1)
-
     def test_detected_hand_to_dict_includes_pointer_when_pointing(self):
         """DetectedHand.to_dict() should include pointer for POINTING gesture."""
         landmarks = [[float(i) * 0.05, float(i) * 0.05, 0.0] for i in range(21)]
@@ -666,8 +606,6 @@ class TestPointerDropout(unittest.TestCase):
     def test_a_click_gesture_freezes_the_cursor_instead_of_coasting(self):
         ex = self._executor()
         ex._mouse_control.coast = unittest.mock.Mock()
-        ex._mouse_control.click = unittest.mock.Mock(return_value=ActionResult.SUCCESS)
         ex._last_pointing_time = time.monotonic() - 0.05
         ex.execute([DetectedHand(gesture=GestureType.OK_SIGN, gesture_confidence=1.0, hand_type=HandType.RIGHT)])
         ex._mouse_control.coast.assert_not_called()
-        ex._mouse_control.click.assert_called_once()

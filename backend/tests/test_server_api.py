@@ -3,6 +3,7 @@
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
@@ -16,6 +17,7 @@ from cammy.common.types import (
 )
 from cammy.face_pipeline import IdentityStore
 from cammy.hand_pipeline import HandPipeline, GestureStabilizer
+from cammy.common.pinch import PinchTracker
 
 try:
     from fastapi.testclient import TestClient
@@ -263,12 +265,23 @@ class TestSetDeviceConcurrency(unittest.TestCase):
 
 
 class TestMouseGestureThreshold(unittest.TestCase):
+    @staticmethod
+    def _pinching_landmarks():
+        """A hand whose thumb and index tips touch (what the pinch tracker needs for OK_SIGN)."""
+        lm = [[0.5, 0.5, 0.0]] * 21
+        lm[0] = [0.5, 0.8, 0.0]  # wrist; middle MCP (9) is 0.3 away
+        lm[4] = [0.5, 0.4, 0.0]
+        lm[8] = [0.5, 0.4, 0.0]
+        return lm
+
     def _pipeline(self, gesture, conf):
         from cammy.common.metrics import SystemMetrics
 
+        landmarks = self._pinching_landmarks()
+
         class Det:
             def detect(self, frame):
-                return [{"landmarks": [[0.5, 0.5, 0.0]] * 21, "hand_type": HandType.RIGHT, "confidence": 1.0}]
+                return [{"landmarks": landmarks, "hand_type": HandType.RIGHT, "confidence": 1.0}]
 
         class Cls:
             def classify(self, lm, ht):
@@ -278,6 +291,8 @@ class TestMouseGestureThreshold(unittest.TestCase):
         p._detector, p._classifier = Det(), Cls()
         p._stabilizer = GestureStabilizer()
         p._held_conf = {}
+
+        p._pinch = PinchTracker()
         p._max_hands, p._min_confidence = 2, 0.80  # the default config value
         p._metrics = SystemMetrics()
         return p
@@ -291,6 +306,7 @@ class TestMouseGestureThreshold(unittest.TestCase):
         seq = iter([(GestureType.FIST, 0.85)] * 4 + [(GestureType.UNKNOWN, 0.30)] * 2)
         p = self._pipeline(GestureType.FIST, 0.85)
         p._min_confidence = 0.90
+        p._pinch = SimpleNamespace(update=lambda key, lm: False, forget=lambda keep: None)  # no pinch here
         p._classifier.classify = lambda lm, ht: next(seq)
         results = [len(p.process(None)) for _ in range(6)]
         self.assertEqual(results, [0] * 6)
@@ -299,6 +315,7 @@ class TestMouseGestureThreshold(unittest.TestCase):
         seq = iter([(GestureType.FIST, 0.95)] * 4 + [(GestureType.UNKNOWN, 0.30)])
         p = self._pipeline(GestureType.FIST, 0.95)
         p._min_confidence = 0.90
+        p._pinch = SimpleNamespace(update=lambda key, lm: False, forget=lambda keep: None)  # no pinch here
         p._classifier.classify = lambda lm, ht: next(seq)
         results = [p.process(None) for _ in range(5)]
         self.assertEqual(len(results[3]), 1)
