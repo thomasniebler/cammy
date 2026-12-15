@@ -292,6 +292,17 @@ class TestMouseControlPress(unittest.TestCase):
             action.move(0.5, 0.5 + 0.01 * (i - 4), timestamp=i / 30)
         self.assertEqual(action._cursor, (int(start[0]), int(start[1])))
 
+    def test_a_late_first_frame_after_the_press_does_not_drag(self):
+        # at 5 fps (or after a stall) the first frame comes later than the settle period: the
+        # lag-compensated press rewound the cursor, and it must not jump back to the finger
+        action = self._action()
+        for i in range(12):  # the finger glides: the press rewinds to an earlier position
+            action.move(0.2 + 0.01 * i, 0.5, timestamp=i / 30)
+        action.press(lag_s=0.15, timestamp=11 / 30)
+        pressed_at = action._cursor
+        action.move(0.2 + 0.01 * 18, 0.5, timestamp=11 / 30 + 0.2)  # next frame, 200 ms later
+        self.assertEqual(action._cursor, pressed_at)
+
     def test_drag_is_relative_and_does_not_jump_after_settling(self):
         action = self._action()
         for i in range(5):
