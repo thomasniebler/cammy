@@ -124,7 +124,7 @@ tasks:
   docker-run:
     desc: Run Docker container
     cmds:
-      - docker run -p 5173:5173 -p 8765:8765 -p 8000:8000 cammy:latest
+      - docker run -p 5173:5173 -p 50765:50765 -p 50800:50800 cammy:latest
 
   # System info
   info:

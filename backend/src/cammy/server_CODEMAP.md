@@ -79,7 +79,7 @@ src/cammy/server.py
 from cammy.server import create_server
 
 # Create and start server
-server = create_server(host="0.0.0.0", ws_port=8765, rest_port=8000)
+server = create_server(host="0.0.0.0", ws_port=50765, rest_port=50800)
 server.set_dependencies(
     config_manager=cm,
     identity_store=store,

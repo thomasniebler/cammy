@@ -51,10 +51,10 @@ CameraCapture (CameraReader thread → ThreadSafeQueue)
 
 ### Dual server
 `CammyServer` runs two servers simultaneously:
-- **WebSocket** on port `8765` — streams detection results to the frontend in real time
-- **REST (FastAPI/uvicorn)** on port `8000` — configuration endpoints (`/api/identities`, `/api/gestures/mapping`, `/api/action/enable|disable`)
+- **WebSocket** on port `50765` — streams detection results to the frontend in real time
+- **REST (FastAPI/uvicorn)** on port `50800` — configuration endpoints (`/api/identities`, `/api/gestures/mapping`, `/api/action/enable|disable`)
 
-The Vite dev server proxies `/api` → `http://localhost:8000` and `/ws` → `ws://localhost:8765`.
+The Vite dev server proxies `/api` → `http://localhost:50800` and `/ws` → `ws://localhost:50765`.
 
 ### Optional dependencies
 All heavy dependencies are optional. Each module guards its import with a `_check_*()` function and a module-level `*_AVAILABLE` boolean. Code must degrade gracefully when they are absent.
