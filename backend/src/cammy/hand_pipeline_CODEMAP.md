@@ -31,6 +31,7 @@ src/cammy/hand_pipeline.py
 | `HandPipeline` | Combined detection + classification |
 | `HandDetector` | Detect hands and landmarks |
 | `GestureClassifier` | Classify gestures from landmarks |
+| `GestureStabilizer` | Debounce per-frame gesture labels (needs 3 consecutive frames to switch; keeps state through short hand loss) |
 
 ## Data Flow
 

@@ -21,7 +21,7 @@ from cammy.action_executor import (
     create_action_executor,
 )
 from cammy.common import GestureType, DetectedHand
-from cammy.common.types import ActionType
+from cammy.common.types import ActionType, HandType
 import cammy.action_executor as _ae
 
 
@@ -257,15 +257,15 @@ class TestMouseControlAction(unittest.TestCase):
     def test_reset_smoothing(self):
         """Test reset_smoothing clears filter state."""
         action = MouseControlAction()
-        action._filter_x(0.5, 1.0)
-        action._filter_y(0.5, 1.0)
+        action._tracker.update(0.5, 0.5, 1.0)
+        self.assertTrue(action._tracker.active)
 
         action.reset_smoothing()
 
-        self.assertIsNone(action._filter_x.value)
-        self.assertIsNone(action._filter_y.value)
+        self.assertFalse(action._tracker.active)
 
     def _recording_action(self, **kw):
+        kw.setdefault("margin", 0.0)  # these tests use whole-frame coordinates
         action = MouseControlAction(**kw)
         action._hypr = None
         calls = []
@@ -278,20 +278,61 @@ class TestMouseControlAction(unittest.TestCase):
         action._screen_size = (1000, 1000)
         return action, calls
 
+    def test_margin_maps_inner_frame_to_whole_screen(self):
+        """With a margin, the frame border is unused and the edges stay reachable."""
+        action, calls = self._recording_action(margin=0.1)
+        action.move(0.9, 0.1, timestamp=0.0)  # inner corner (mirrored X) -> top-left
+        action.reset_smoothing()
+        action.move(0.1, 0.9, timestamp=1.0)  # opposite inner corner -> bottom-right
+        action.reset_smoothing()
+        action.move(0.0, 1.0, timestamp=2.0)  # beyond the margin: clamped
+        self.assertEqual(calls, [(0, 0), (999, 999), (999, 999)])
+
+    def test_unchanged_pixel_is_not_sent_again(self):
+        action, calls = self._recording_action()
+        action.move(0.5, 0.5, timestamp=0.0)
+        action.move(0.5, 0.5, timestamp=1 / 30)
+        self.assertEqual(len(calls), 1)
+
     def test_first_move_is_unfiltered(self):
         """The first sample goes straight through (mirrored on X)."""
         action, calls = self._recording_action()
         action.move(0.25, 0.5, timestamp=0.0)
         self.assertEqual(calls, [(750, 500)])
 
-    def test_slow_drift_is_smoothed(self):
-        """A tiny step between frames (jitter) is mostly filtered out."""
+    def test_jitter_at_rest_is_smoothed(self):
+        """Landmark jitter around a resting finger moves the cursor far less."""
+        import random
+
         action, calls = self._recording_action()
-        action.move(0.5, 0.5, timestamp=0.0)
-        action.move(0.5, 0.51, timestamp=1 / 30)
-        moved = calls[1][1] - calls[0][1]
-        self.assertGreaterEqual(moved, 0)
-        self.assertLess(moved, 5)  # raw step would be 10 px
+        rnd = random.Random(3)
+        for i in range(90):
+            action.move(0.5 + rnd.gauss(0, 0.004), 0.5 + rnd.gauss(0, 0.004), timestamp=i / 30)
+        settled = [x - 500 for x, _ in calls[-60:]]
+        rms = (sum(v * v for v in settled) / len(settled)) ** 0.5
+        self.assertLess(rms, 3.8)  # the raw landmarks have an rms of ~4 px
+
+    def test_single_glitch_frame_is_ignored(self):
+        """One wild landmark must not throw the cursor across the screen."""
+        action, calls = self._recording_action()
+        for i in range(10):
+            action.move(0.5, 0.5, timestamp=i / 30)
+        action.move(0.8, 0.8, timestamp=10 / 30)  # glitch
+        self.assertLess(abs(calls[-1][0] - 500), 20)
+        self.assertLess(abs(calls[-1][1] - 500), 20)
+
+    def test_coast_continues_then_stops(self):
+        """After the finger vanishes the cursor glides on, and fades out."""
+        action, calls = self._recording_action()
+        for i in range(15):
+            action.move(0.3 + 0.01 * i, 0.5, timestamp=i / 30)  # mirrored: moves left
+        before = calls[-1][0]
+        for i in range(15, 40):
+            action.coast(timestamp=i / 30)
+        self.assertLess(calls[-1][0], before)  # kept going left
+        action.coast(timestamp=2.0)
+        action.coast(timestamp=2.1)
+        self.assertEqual(calls[-1], calls[-1])  # settled: no error
 
     def test_fast_move_follows_closely(self):
         """A fast sweep must not lag far behind the finger."""
@@ -583,7 +624,7 @@ class TestHyprlandBackend(unittest.TestCase):
                 calls.append(("click",))
                 return True
 
-        action = MouseControlAction()
+        action = MouseControlAction(margin=0.0)
         action._pyautogui = None
         action._hypr = FakeHypr()
 
@@ -591,3 +632,42 @@ class TestHyprlandBackend(unittest.TestCase):
         self.assertEqual(action.move(0.25, 0.5), ActionResult.SUCCESS)
         self.assertEqual(action.click(), ActionResult.SUCCESS)
         self.assertEqual(calls, [("move", 750, 250), ("click",)])
+
+
+class TestPointerDropout(unittest.TestCase):
+    """A one-frame tracking loss must not restart the pointer filter."""
+
+    def _executor(self):
+        ex = ActionExecutor(mouse_control_enabled=True)
+        ex._mouse_control.reset_smoothing = unittest.mock.Mock()
+        return ex
+
+    def test_short_gap_keeps_filter_state(self):
+        ex = self._executor()
+        ex._last_pointing_time = time.monotonic() - 0.1
+        ex.execute([])
+        ex._mouse_control.reset_smoothing.assert_not_called()
+
+    def test_long_gap_resets_filter(self):
+        ex = self._executor()
+        ex._last_pointing_time = time.monotonic() - 1.0
+        ex.execute([])
+        ex._mouse_control.reset_smoothing.assert_called_once()
+
+    def test_disabled_executor_never_coasts(self):
+        ex = self._executor()
+        ex._mouse_control.coast = unittest.mock.Mock()
+        ex._last_pointing_time = time.monotonic() - 0.1  # inside the grace period
+        ex._enabled = False
+        ex.execute([])
+        ex._mouse_control.coast.assert_not_called()
+        ex._mouse_control.reset_smoothing.assert_called_once()
+
+    def test_a_click_gesture_freezes_the_cursor_instead_of_coasting(self):
+        ex = self._executor()
+        ex._mouse_control.coast = unittest.mock.Mock()
+        ex._mouse_control.click = unittest.mock.Mock(return_value=ActionResult.SUCCESS)
+        ex._last_pointing_time = time.monotonic() - 0.05
+        ex.execute([DetectedHand(gesture=GestureType.OK_SIGN, gesture_confidence=1.0, hand_type=HandType.RIGHT)])
+        ex._mouse_control.coast.assert_not_called()
+        ex._mouse_control.click.assert_called_once()

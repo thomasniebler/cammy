@@ -156,3 +156,68 @@ class TestDetectedHandFingertip(unittest.TestCase):
         for g in (GestureType.POINTING, GestureType.FIST):
             d = DetectedHand(gesture=g, landmarks=lm).to_dict()
             self.assertIn("fingertip", d)
+
+
+class TestFrameratePolicy(unittest.TestCase):
+    """apply_framerate_policy writes V4L2 controls and never raises."""
+
+    def _run(self, keep, ioctl_side_effect=None):
+        from unittest import mock
+        from cammy import camera_capture as cc
+
+        with mock.patch.object(cc.os, "open", return_value=99) as op, \
+             mock.patch.object(cc.os, "close") as cl, \
+             mock.patch.object(cc.fcntl, "ioctl", side_effect=ioctl_side_effect) as io:
+            result = cc.apply_framerate_policy(0, keep)
+        return result, op, cl, io
+
+    def test_keep_framerate_disables_dynamic_framerate(self):
+        import struct
+        result, op, cl, io = self._run(True)
+        self.assertTrue(result)
+        op.assert_called_once()
+        cl.assert_called_once_with(99)
+        calls = {struct.unpack("Ii", c.args[2]) for c in io.call_args_list}
+        self.assertIn((0x009A0903, 0), calls)  # exposure_dynamic_framerate off
+        self.assertIn((0x009A0901, 3), calls)  # back to automatic exposure
+
+    def test_allow_drop_writes_one(self):
+        import struct
+        _, _, _, io = self._run(False)
+        calls = {struct.unpack("Ii", c.args[2]) for c in io.call_args_list}
+        self.assertIn((0x009A0903, 1), calls)
+
+    def test_unsupported_camera_returns_false(self):
+        result, _, cl, _ = self._run(True, ioctl_side_effect=OSError(22, "invalid"))
+        self.assertFalse(result)
+        cl.assert_called_once()
+
+    def test_factory_passes_the_configured_policy_on(self):
+        from cammy import camera_capture as cc
+
+        self.assertFalse(cc.create_camera_capture(keep_framerate=False)._config.keep_framerate)
+        self.assertTrue(cc.create_camera_capture()._config.keep_framerate)
+
+    def test_app_passes_the_configured_policy_to_the_factory(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        import inspect
+        from cammy import main
+
+        src = inspect.getsource(main.CammyApp)
+        self.assertIn("keep_framerate=self._config.camera.keep_framerate", src)
+
+    def test_without_fcntl_the_policy_is_skipped(self):
+        from unittest import mock
+        from cammy import camera_capture as cc
+
+        with mock.patch.object(cc, "fcntl", None), mock.patch.object(cc.os, "open") as op:
+            self.assertFalse(cc.apply_framerate_policy(0, True))
+        op.assert_not_called()  # Windows: the module imports, the policy just does nothing
+
+    def test_missing_device_returns_false(self):
+        from unittest import mock
+        from cammy import camera_capture as cc
+
+        with mock.patch.object(cc.os, "open", side_effect=FileNotFoundError):
+            self.assertFalse(cc.apply_framerate_policy(7, True))

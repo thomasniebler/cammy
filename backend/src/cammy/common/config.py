@@ -49,6 +49,13 @@ class ActionConfig:
 
     cooldown_ms: int = 1000
     enabled: bool = True
+    # Border of the camera frame (each side, 0-0.45) the finger pointer ignores:
+    # the hand is tracked badly at the edge, so the screen edges are reached
+    # from inside the frame.
+    pointer_margin: float = 0.12
+    # How far ahead of the tracked finger the cursor is placed, to cancel the
+    # camera-to-cursor delay. 0 = off; above ~40 the cursor gets jittery.
+    pointer_lookahead_ms: float = 20.0
 
     def to_dict(self) -> Dict:
         return asdict(self)
@@ -75,6 +82,9 @@ class CameraConfig:
     height: int = 480
     fps: int = 30
     auto_exposure: bool = True
+    # Webcams lower their frame rate in dim light (30 -> 10 fps) when auto
+    # exposure is on. True keeps the rate and accepts a darker image.
+    keep_framerate: bool = True
 
     def to_dict(self) -> Dict:
         return asdict(self)

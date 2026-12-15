@@ -16,6 +16,7 @@ import asyncio
 import signal
 import sys
 import threading
+import os
 import time
 from pathlib import Path
 from typing import Optional, List
@@ -32,6 +33,7 @@ from .common.queue import ThreadSafeQueue, PipelineQueue
 from .common.metrics import SystemMetrics
 from .common.types import PipelineResult
 from .common.commands import CommandsManager
+from .common.recorder import SessionRecorder
 
 
 logger = setup_logger(__name__)
@@ -55,6 +57,11 @@ class CammyApp:
         self._action_executor: Optional[ActionExecutor] = None
         self._server: Optional[CammyServer] = None
         self._commands_manager: Optional[CommandsManager] = None
+        # Opt-in: CAMMY_POINTER_LOG=<csv> and CAMMY_RECORD_VIDEO=1 (see common/recorder.py)
+        self._recorder: Optional[SessionRecorder] = None
+        pointer_log = os.environ.get("CAMMY_POINTER_LOG")
+        if pointer_log and os.environ.get("CAMMY_RECORD_VIDEO") == "1":
+            self._recorder = SessionRecorder(pointer_log, fps=self._config.camera.fps)
 
         self._running = False
         self._threads: List[threading.Thread] = []
@@ -74,6 +81,7 @@ class CammyApp:
             width=self._config.camera.width,
             height=self._config.camera.height,
             metrics=self._metrics,
+            keep_framerate=self._config.camera.keep_framerate,
         )
 
         # Initialize commands manager (persisted user-defined commands)
@@ -96,6 +104,8 @@ class CammyApp:
 
         self._action_executor = create_action_executor(
             cooldown_ms=self._config.action.cooldown_ms,
+            pointer_margin=self._config.action.pointer_margin,
+            pointer_lookahead_ms=self._config.action.pointer_lookahead_ms,
             commands_manager=self._commands_manager,
         )
 
@@ -198,7 +208,15 @@ class CammyApp:
             last_timestamp = frame.timestamp
 
             # Process frame
+            frame_clock = time.monotonic()
             hands = self._hand_pipeline.process(frame.frame)
+
+            if self._recorder:
+                first = hands[0] if hands else None
+                tip = first.landmarks[8][:2] if first and first.landmarks else None
+                self._recorder.write_frame(
+                    frame.frame, frame_clock, first.gesture.value if first else "", tip
+                )
 
             # Execute actions
             if self._action_executor and self._config.action.enabled:
@@ -242,6 +260,9 @@ class CammyApp:
 
         if self._hand_pipeline:
             self._hand_pipeline.close()
+
+        if self._recorder:
+            self._recorder.close()
 
         logger.info("Cammy stopped")
 

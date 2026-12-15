@@ -14,6 +14,7 @@ CODEMAP:
 """
 
 import math
+import os
 import time
 import threading
 import json
@@ -24,6 +25,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from .common.logging import setup_logger
+from .common.trajectory import FingerTracker
 from .common.types import (
     Action,
     ActionType,
@@ -544,20 +546,34 @@ class OneEuroFilter:
 class MouseControlAction:
     """Mouse cursor movement and click actions via finger pointer tracking.
 
-    Smooths with a One Euro filter: steady while the finger rests, immediate
-    while it moves. The X axis is mirrored so that moving the finger right
-    moves the cursor right, matching the typical mirrored camera preview.
+    The fingertip goes through a trajectory tracker (Kalman filter with outlier
+    gating, coasting through dropouts and a short lookahead, see
+    ``common/trajectory.py``). The X axis is mirrored so that moving the finger
+    right moves the cursor right, matching the typical mirrored camera preview.
     """
 
-    def __init__(self, min_cutoff: float = 1.0, beta: float = 10.0):
+    def __init__(self, margin: float = 0.12, lookahead_ms: float = 20.0):
         """Initialize mouse control action.
 
         Args:
-            min_cutoff: Smoothing cutoff (Hz) at rest. Lower = steadier, laggier.
-            beta: Responsiveness gain with finger speed. Higher = less lag.
+            margin: Fraction of the camera frame, on each side, that is not used.
+                The hand is tracked badly at the frame edge, so the screen edges
+                are reached from inside the frame instead (0 = whole frame).
+            lookahead_ms: How far ahead of the tracked finger the cursor is put,
+                to cancel camera-to-cursor delay (0 = off). More than ~40 ms
+                makes the cursor jittery.
         """
-        self._filter_x = OneEuroFilter(min_cutoff=min_cutoff, beta=beta)
-        self._filter_y = OneEuroFilter(min_cutoff=min_cutoff, beta=beta)
+        self._margin = min(max(margin, 0.0), 0.45)
+        self._lookahead_s = max(lookahead_ms, 0.0) / 1000.0
+        self._last_pixel: Optional[Tuple[int, int]] = None
+        self._tracker = FingerTracker()
+        # Opt-in recording of the raw fingertip stream (t,x,y per line; x already
+        # mirrored) to tune the tracker on real finger paths offline.
+        self._record = None
+        record_path = os.environ.get("CAMMY_POINTER_LOG")
+        if record_path:
+            self._record = open(record_path, "a", buffering=1)
+            logger.info(f"Recording raw pointer samples to {record_path}")
         self._pyautogui = None
         self._screen_size: Optional[Tuple[int, int]] = None
         self._hypr: Optional[HyprlandPointer] = None
@@ -586,6 +602,11 @@ class MouseControlAction:
             self._screen_size = self._pyautogui.size()
         return self._screen_size or (1920, 1080)
 
+    def _to_active(self, value: float) -> float:
+        """Stretch the usable part of the frame (inside the margin) to 0-1."""
+        span = 1.0 - 2.0 * self._margin
+        return min(max((value - self._margin) / span, 0.0), 1.0)
+
     def move(
         self, norm_x: float, norm_y: float, timestamp: Optional[float] = None
     ) -> ActionResult:
@@ -602,13 +623,31 @@ class MouseControlAction:
         if not self._pyautogui and not self._hypr:
             return ActionResult.SKIP
 
-        # Mirror X so that right-in-camera → right-on-screen
-        mirrored_x = 1.0 - norm_x
-
-        # Speed-adaptive smoothing
         now = time.monotonic() if timestamp is None else timestamp
-        smooth_x = self._filter_x(mirrored_x, now)
-        smooth_y = self._filter_y(norm_y, now)
+        # Mirror X so that right-in-camera → right-on-screen
+        if self._record:
+            self._record.write(f"{now:.4f},{1.0 - norm_x:.5f},{norm_y:.5f}\n")
+        self._tracker.update(1.0 - norm_x, norm_y, now)
+        return self._move_to_track()
+
+    def coast(self, timestamp: Optional[float] = None) -> ActionResult:
+        """The finger was not seen this frame: carry on along its trajectory."""
+        if not self._tracker.active:
+            return ActionResult.SKIP
+        now = time.monotonic() if timestamp is None else timestamp
+        if self._record:
+            self._record.write(f"{now:.4f},,\n")  # a frame without a finger
+        self._tracker.coast(now)
+        return self._move_to_track()
+
+    def _move_to_track(self) -> ActionResult:
+        if not self._pyautogui and not self._hypr:
+            return ActionResult.SKIP
+        target = self._tracker.predicted(self._lookahead_s)
+        if target is None:
+            return ActionResult.SKIP
+        smooth_x = self._to_active(target[0])
+        smooth_y = self._to_active(target[1])
 
         screen_w, screen_h = self._get_screen_size()
         # Clamp to the last pixel: 1.0 * width is one past the edge, which on a
@@ -616,11 +655,16 @@ class MouseControlAction:
         screen_x = min(int(max(0.0, min(smooth_x, 1.0)) * screen_w), screen_w - 1)
         screen_y = min(int(max(0.0, min(smooth_y, 1.0)) * screen_h), screen_h - 1)
 
+        if (screen_x, screen_y) == self._last_pixel:
+            return ActionResult.SUCCESS  # cursor is already there
         try:
             if self._hypr:
                 ok = self._hypr.move_to(screen_x, screen_y)
+                if ok:
+                    self._last_pixel = (screen_x, screen_y)
                 return ActionResult.SUCCESS if ok else ActionResult.FAILURE
             self._pyautogui.moveTo(screen_x, screen_y, duration=0)
+            self._last_pixel = (screen_x, screen_y)
             return ActionResult.SUCCESS
         except Exception as e:
             logger.error(f"Mouse move failed: {e}")
@@ -647,8 +691,8 @@ class MouseControlAction:
 
     def reset_smoothing(self) -> None:
         """Reset filter state so the next move starts without lag."""
-        self._filter_x.reset()
-        self._filter_y.reset()
+        self._tracker.reset()
+        self._last_pixel = None
 
 
 class ActionExecutor:
@@ -662,6 +706,8 @@ class ActionExecutor:
         mapper: Optional[ActionMapper] = None,
         cooldown_ms: int = 1000,
         mouse_control_enabled: bool = True,
+        pointer_margin: float = 0.12,
+        pointer_lookahead_ms: float = 20.0,
     ):
         """Initialize action executor.
 
@@ -669,6 +715,8 @@ class ActionExecutor:
             mapper: Gesture to action mapper
             cooldown_ms: Default cooldown between triggers
             mouse_control_enabled: Enable finger-pointer mouse control
+            pointer_margin: Unused frame border for the pointer (see MouseControlAction)
+            pointer_lookahead_ms: Pointer lookahead in milliseconds
         """
         self._mapper = mapper or ActionMapper()
         self._cooldown_ms = cooldown_ms
@@ -676,7 +724,8 @@ class ActionExecutor:
         self._key_press = KeyPressAction()
         self._webhook = WebhookAction()
         self._shell = ShellAction()
-        self._mouse_control = MouseControlAction()
+        self._mouse_control = MouseControlAction(margin=pointer_margin, lookahead_ms=pointer_lookahead_ms)
+        self._last_pointing_time = 0.0
         # Shell commands and webhooks can take seconds; they must never stall
         # the hand-tracking loop that calls execute().
         self._slow_actions = ThreadPoolExecutor(max_workers=2, thread_name_prefix="SlowAction")
@@ -719,15 +768,20 @@ class ActionExecutor:
         """
         if not self._enabled or not hands:
             # Reset mouse smoothing when no hands are visible
-            if self._mouse_enabled:
-                self._mouse_control.reset_smoothing()
+            if not self._enabled:
+                self._mouse_control.reset_smoothing()  # disabled: no cursor output, not even coasting
+            elif self._mouse_enabled:
+                self._pointer_lost()
             return []
 
         executed = []
 
         # Reset smoothing when no hand is pointing this frame
         if self._mouse_enabled and not any(h.gesture == GestureType.POINTING for h in hands):
-            self._mouse_control.reset_smoothing()
+            if any(h.gesture == GestureType.OK_SIGN for h in hands):
+                pass  # a click is requested: hold the cursor where it is, do not glide away from the target
+            else:
+                self._pointer_lost()
 
         for hand in hands:
             gesture = hand.gesture
@@ -737,6 +791,7 @@ class ActionExecutor:
             # ── Mouse pointer control ──────────────────────────────────────
             if self._mouse_enabled and gesture == GestureType.POINTING:
                 if hand.landmarks and len(hand.landmarks) > 8:
+                    self._last_pointing_time = time.monotonic()
                     self._mouse_control.move(hand.landmarks[8][0], hand.landmarks[8][1])
                 # POINTING is reserved for cursor movement; skip regular actions
                 continue
@@ -893,6 +948,17 @@ class ActionExecutor:
         self._enabled = False
         self._slow_actions.shutdown(wait=False, cancel_futures=True)
 
+    # A pointing hand that vanishes for less than this keeps the cursor where
+    # it is and the filter state; only a longer gap restarts the filter.
+    POINTER_LOST_GRACE_S: float = 0.3
+
+    def _pointer_lost(self) -> None:
+        """Pointing is not seen this frame: restart smoothing after a grace period."""
+        if time.monotonic() - self._last_pointing_time > self.POINTER_LOST_GRACE_S:
+            self._mouse_control.reset_smoothing()
+        else:
+            self._mouse_control.coast()  # keep gliding along the finger's path
+
     def enable_mouse_control(self) -> None:
         """Enable finger-pointer mouse control."""
         self._mouse_enabled = True
@@ -925,6 +991,8 @@ def create_action_executor(
     cooldown_ms: int = 1000,
     commands_manager: Optional[CommandsManager] = None,
     mouse_control_enabled: bool = True,
+    pointer_margin: float = 0.12,
+    pointer_lookahead_ms: float = 20.0,
 ) -> ActionExecutor:
     """Factory to create action executor.
 
@@ -933,9 +1001,17 @@ def create_action_executor(
         cooldown_ms: Default cooldown
         commands_manager: Persistent command store
         mouse_control_enabled: Enable finger-pointer mouse control
+        pointer_margin: Unused frame border for the pointer
+        pointer_lookahead_ms: Pointer lookahead in milliseconds
 
     Returns:
         ActionExecutor instance
     """
     mapper = ActionMapper(mapping, commands_manager=commands_manager)
-    return ActionExecutor(mapper=mapper, cooldown_ms=cooldown_ms, mouse_control_enabled=mouse_control_enabled)
+    return ActionExecutor(
+        mapper=mapper,
+        cooldown_ms=cooldown_ms,
+        mouse_control_enabled=mouse_control_enabled,
+        pointer_margin=pointer_margin,
+        pointer_lookahead_ms=pointer_lookahead_ms,
+    )

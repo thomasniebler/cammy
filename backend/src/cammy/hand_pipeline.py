@@ -246,20 +246,20 @@ class GestureClassifier:
         ring_tip = landmarks[16]
         pinky_tip = landmarks[20]
 
-        thumb_ip = landmarks[3]
-        index_pip = landmarks[7]
-        middle_pip = landmarks[11]
-        ring_pip = landmarks[15]
-        pinky_pip = landmarks[19]
+        # Finger extension is measured along the finger, not up the image: a tip
+        # counts as extended when it is clearly farther from the wrist than its
+        # PIP joint. That also works for a tilted or sideways hand (the old
+        # "tip above joint" test only held for an upright one).
+        def _dist(a, b):
+            return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
 
-        # Check finger extension (tip is above PIP joint)
         def is_extended(tip, pip):
-            return tip[1] < pip[1] - 0.02
+            return _dist(tip, wrist) > _dist(pip, wrist) * 1.12
 
-        index_ext = is_extended(index_tip, index_pip)
-        middle_ext = is_extended(middle_tip, middle_pip)
-        ring_ext = is_extended(ring_tip, ring_pip)
-        pinky_ext = is_extended(pinky_tip, pinky_pip)
+        index_ext = is_extended(index_tip, landmarks[6])
+        middle_ext = is_extended(middle_tip, landmarks[10])
+        ring_ext = is_extended(ring_tip, landmarks[14])
+        pinky_ext = is_extended(pinky_tip, landmarks[18])
 
         # Thumb extension: use euclidean distance from MCP so thumbs-up/down
         # (vertical thumb) is detected as reliably as a sideways-spread thumb.
@@ -309,6 +309,60 @@ class GestureClassifier:
         return GestureType.UNKNOWN, 0.3
 
 
+class GestureStabilizer:
+    """Debounce per-frame gesture labels so one noisy frame cannot flip them.
+
+    The rule-based classifier looks at a single frame and flickers between a
+    gesture and UNKNOWN while a hand moves. A new label must be seen
+    ``switch_frames`` frames in a row before it replaces the current one; a
+    hand that disappears keeps its state for ``hold_frames`` frames, so a
+    one-frame tracking loss does not restart the gesture.
+    """
+
+    def __init__(self, switch_frames: int = 3, hold_frames: int = 5):
+        self._switch_frames = max(1, switch_frames)
+        self._hold_frames = hold_frames
+        # key -> [stable gesture, candidate, candidate count, frames unseen]
+        self._state: dict = {}
+
+    def reset(self) -> None:
+        self._state.clear()
+
+    def update(self, observed: dict) -> dict:
+        """Feed this frame's raw gestures; return the stable ones.
+
+        Args:
+            observed: hand key (e.g. its hand type) -> raw GestureType
+
+        Returns:
+            hand key -> stable GestureType, for the hands seen this frame
+        """
+        stable = {}
+        for key, raw in observed.items():
+            state = self._state.get(key)
+            if state is None:
+                # First sighting: no history to protect, take it as is
+                self._state[key] = [raw, raw, 0, 0]
+                stable[key] = raw
+                continue
+            state[3] = 0
+            if raw == state[0]:
+                state[1], state[2] = raw, 0
+            else:
+                # Count consecutive frames of the same challenger
+                state[2] = state[2] + 1 if raw == state[1] else 1
+                state[1] = raw
+                if state[2] >= self._switch_frames:
+                    state[0], state[2] = raw, 0
+            stable[key] = state[0]
+        for key in list(self._state):
+            if key not in observed:
+                self._state[key][3] += 1
+                if self._state[key][3] > self._hold_frames:
+                    del self._state[key]
+        return stable
+
+
 class HandPipeline:
     """Combined hand detection and gesture classification."""
 
@@ -341,6 +395,8 @@ class HandPipeline:
             min_tracking_confidence=min_tracking_confidence,
         )
         self._classifier = GestureClassifier(use_builtin=use_builtin_gestures)
+        self._stabilizer = GestureStabilizer()
+        self._held_conf: Dict[str, float] = {}  # last score of each hand's stable gesture
 
         self._running = False
         self._input_queue: Optional[ThreadSafeQueue] = None
@@ -383,14 +439,33 @@ class HandPipeline:
         with LatencyTracker(self._metrics, "hand_detection"):
             detections = self._detector.detect(frame)
 
-        hands = []
-        for det in detections[: self._max_hands]:
+        # Classify every hand first, then debounce the labels across frames
+        classified = []
+        for slot, det in enumerate(detections[: self._max_hands]):
             landmarks = det.get("landmarks", [])
             hand_type = det.get("hand_type", HandType.UNKNOWN)
             confidence = det.get("confidence", 1.0)
-
-            # Classify gesture
             gesture, gesture_conf = self._classifier.classify(landmarks, hand_type)
+            # One hand of each type; fall back to the slot if both read the same
+            key = hand_type.value
+            if any(c[0] == key for c in classified):
+                key = f"{key}#{slot}"
+            classified.append((key, landmarks, hand_type, confidence, gesture, gesture_conf))
+
+        stable = self._stabilizer.update({c[0]: c[4] for c in classified})
+
+        for gone in [k for k in self._held_conf if k not in stable]:
+            del self._held_conf[gone]
+        hands = []
+        for key, landmarks, hand_type, confidence, raw_gesture, gesture_conf in classified:
+            gesture = stable[key]
+            if gesture != raw_gesture:
+                # Holding the previous gesture through a noisy frame: its confidence is the one
+                # it was last seen with (never raised: a gesture below the configured threshold
+                # must not fire just because a noisy frame followed it)
+                gesture_conf = self._held_conf.get(key, 0.0)
+            else:
+                self._held_conf[key] = gesture_conf
 
             # Store combined confidence for informational purposes; filter by gesture confidence only
             combined_conf = gesture_conf * confidence
@@ -401,14 +476,15 @@ class HandPipeline:
             if gesture in MOUSE_GESTURES:
                 threshold = min(threshold, MOUSE_GESTURE_MIN_CONFIDENCE)
 
-            if gesture_conf >= threshold:
-                hand = DetectedHand(
-                    gesture=gesture,
-                    gesture_confidence=combined_conf,
-                    hand_type=hand_type,
-                    landmarks=landmarks,
+            if gesture_conf >= threshold and gesture not in (GestureType.UNKNOWN, GestureType.NONE):
+                hands.append(
+                    DetectedHand(
+                        gesture=gesture,
+                        gesture_confidence=combined_conf,
+                        hand_type=hand_type,
+                        landmarks=landmarks,
+                    )
                 )
-                hands.append(hand)
 
         return hands
 

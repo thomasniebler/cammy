@@ -15,7 +15,7 @@ from cammy.common.types import (
     is_valid_identity_name,
 )
 from cammy.face_pipeline import IdentityStore
-from cammy.hand_pipeline import HandPipeline
+from cammy.hand_pipeline import HandPipeline, GestureStabilizer
 
 try:
     from fastapi.testclient import TestClient
@@ -276,6 +276,8 @@ class TestMouseGestureThreshold(unittest.TestCase):
 
         p = HandPipeline.__new__(HandPipeline)
         p._detector, p._classifier = Det(), Cls()
+        p._stabilizer = GestureStabilizer()
+        p._held_conf = {}
         p._max_hands, p._min_confidence = 2, 0.80  # the default config value
         p._metrics = SystemMetrics()
         return p
@@ -283,6 +285,24 @@ class TestMouseGestureThreshold(unittest.TestCase):
     def test_mouse_gestures_pass_default_threshold(self):
         self.assertEqual(len(self._pipeline(GestureType.POINTING, 0.75).process(None)), 1)
         self.assertEqual(len(self._pipeline(GestureType.OK_SIGN, 0.70).process(None)), 1)
+
+    def test_a_held_gesture_keeps_its_own_confidence(self):
+        # FIST scored 0.85 never passes a 0.90 threshold; a noisy frame afterwards must not lift it
+        seq = iter([(GestureType.FIST, 0.85)] * 4 + [(GestureType.UNKNOWN, 0.30)] * 2)
+        p = self._pipeline(GestureType.FIST, 0.85)
+        p._min_confidence = 0.90
+        p._classifier.classify = lambda lm, ht: next(seq)
+        results = [len(p.process(None)) for _ in range(6)]
+        self.assertEqual(results, [0] * 6)
+
+    def test_a_held_gesture_survives_a_noisy_frame_at_its_own_confidence(self):
+        seq = iter([(GestureType.FIST, 0.95)] * 4 + [(GestureType.UNKNOWN, 0.30)])
+        p = self._pipeline(GestureType.FIST, 0.95)
+        p._min_confidence = 0.90
+        p._classifier.classify = lambda lm, ht: next(seq)
+        results = [p.process(None) for _ in range(5)]
+        self.assertEqual(len(results[3]), 1)
+        self.assertEqual(len(results[4]), 1)  # the noisy frame keeps the stable FIST (0.95)
 
     def test_other_gestures_still_filtered(self):
         self.assertEqual(len(self._pipeline(GestureType.PEACE, 0.75).process(None)), 0)

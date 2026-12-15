@@ -12,11 +12,18 @@ CODEMAP:
 - get_available_cameras(): Discover available camera devices
 """
 
+import os
+import struct
 import threading
 import time
 from pathlib import Path
 from typing import Optional, List, Callable, Any
 from dataclasses import dataclass
+
+try:  # POSIX only: the V4L2 frame-rate policy is an optimisation, never a requirement
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
 
 import cv2
 import numpy as np
@@ -80,6 +87,53 @@ def list_camera_devices() -> List[CameraInfo]:
     return get_available_cameras()
 
 
+# V4L2 control ids / ioctls (linux/videodev2.h, linux/v4l2-controls.h)
+_VIDIOC_S_CTRL = 0xC008561C
+_V4L2_CID_EXPOSURE_AUTO = 0x009A0901
+_V4L2_CID_EXPOSURE_AUTO_PRIORITY = 0x009A0903  # "exposure_dynamic_framerate"
+_V4L2_EXPOSURE_APERTURE_PRIORITY = 3  # automatic exposure
+
+
+def _set_v4l2_control(fd: int, control_id: int, value: int) -> bool:
+    if fcntl is None:
+        return False
+    try:
+        fcntl.ioctl(fd, _VIDIOC_S_CTRL, struct.pack("Ii", control_id, value))
+        return True
+    except OSError:
+        return False
+
+
+def apply_framerate_policy(device_index: int, keep_framerate: bool) -> bool:
+    """Stop (or allow) the camera trading frame rate for brightness.
+
+    With auto exposure, most UVC webcams lower their frame rate in dim light
+    (``exposure_dynamic_framerate``): a 30 fps laptop camera then delivers
+    10 fps. ``keep_framerate=True`` turns that off: the frame rate stays put
+    and the image is darker instead. OpenCV cannot reach this control, so it
+    is set with a V4L2 ioctl. Cameras remember controls between opens, so the
+    value is always written, not only when it is on.
+
+    Returns:
+        True if the control was written (False: not Linux/V4L2, or the camera
+        does not have it - the camera is then left as it is).
+    """
+    if fcntl is None:
+        return False  # not Linux: nothing to set
+    try:
+        fd = os.open(f"/dev/video{device_index}", os.O_RDWR)
+    except OSError:
+        return False
+    try:
+        # A previous run (or app) may have left the camera in manual exposure
+        _set_v4l2_control(fd, _V4L2_CID_EXPOSURE_AUTO, _V4L2_EXPOSURE_APERTURE_PRIORITY)
+        return _set_v4l2_control(
+            fd, _V4L2_CID_EXPOSURE_AUTO_PRIORITY, 0 if keep_framerate else 1
+        )
+    finally:
+        os.close(fd)
+
+
 class CameraReader(threading.Thread):
     """Thread-based camera reader for continuous frame capture.
 
@@ -95,6 +149,7 @@ class CameraReader(threading.Thread):
         metrics: Optional[SystemMetrics] = None,
         width: int = 640,
         height: int = 480,
+        keep_framerate: bool = True,
     ):
         """Initialize the camera reader.
 
@@ -105,12 +160,14 @@ class CameraReader(threading.Thread):
             metrics: System metrics for tracking
             width: Requested frame width
             height: Requested frame height
+            keep_framerate: Do not let auto exposure lower the frame rate
         """
         super().__init__(daemon=True, name="CameraReader")
         self._device_index = device_index
         self._target_fps = target_fps
         self._width = width
         self._height = height
+        self._keep_framerate = keep_framerate
         self._frame_queue = frame_queue or ThreadSafeQueue(maxsize=2, name="frames")
         self._metrics = metrics
         self._cap: Optional[cv2.VideoCapture] = None
@@ -138,12 +195,22 @@ class CameraReader(threading.Thread):
             self._cap.release()
             return
 
-        # Configure camera
+        # Configure camera. MJPG first: raw YUYV is limited by USB bandwidth
+        # (and often to a lower frame rate) on many webcams.
+        self._cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+        if apply_framerate_policy(self._device_index, self._keep_framerate):
+            logger.info(
+                "Camera frame rate %s under auto exposure"
+                % ("kept constant" if self._keep_framerate else "may drop in dim light")
+            )
         self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._width)
         self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._height)
         self._cap.set(cv2.CAP_PROP_FPS, self._target_fps)
-        # Keep the driver from handing out stale frames (ignored where unsupported)
-        self._cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        # Two buffers: the driver can fill one while we read the other. A single
+        # buffer halves the frame rate (30 -> 15 fps measured on a laptop webcam).
+        # Staleness is not a concern: this loop always reads, and consumers take
+        # only the newest frame.
+        self._cap.set(cv2.CAP_PROP_BUFFERSIZE, 2)
 
         self._running = True
         logger.info(f"Camera reader started for device {self._device_index}")
@@ -278,6 +345,7 @@ class CameraCapture:
                 metrics=self._metrics,
                 width=self._config.width,
                 height=self._config.height,
+                keep_framerate=self._config.keep_framerate,
             )
             self._reader.start()
             self._error = None
@@ -395,6 +463,7 @@ def create_camera_capture(
     width: int = 640,
     height: int = 480,
     metrics: Optional[SystemMetrics] = None,
+    keep_framerate: bool = True,
 ) -> CameraCapture:
     """Factory function to create camera capture.
 
@@ -404,11 +473,13 @@ def create_camera_capture(
         width: Requested frame width
         height: Requested frame height
         metrics: Shared system metrics
+        keep_framerate: Do not let auto exposure lower the frame rate in dim light
 
     Returns:
         Configured CameraCapture instance
     """
     config = CameraConfig(
-        device_index=device_index, fps=target_fps, width=width, height=height
+        device_index=device_index, fps=target_fps, width=width, height=height,
+        keep_framerate=keep_framerate,
     )
     return CameraCapture(config, metrics=metrics)
