@@ -48,7 +48,7 @@ class SessionRecorder:
         self._writer: Optional[cv2.VideoWriter] = None
         self._lock = threading.Lock()
         self._frame_no = 0
-        self._csv = open(base + ".frames.csv", "a", buffering=1)
+        self._csv = open(base + ".frames.csv", "w", buffering=1)  # replaced together with the MP4
         self._csv.write("frame,t_monotonic,gesture,fingertip_x,fingertip_y\n")
         logger.info(f"Recording camera frames to {self._video_path}")
 
