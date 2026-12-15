@@ -40,11 +40,25 @@ src/cammy/action_executor.py
 ## Data Flow
 
 ```
-[DetectedHand]
+[DetectedHand list]
      │
-     ├─ POINTING gesture → MouseControlAction.move(landmark[8].x, .y)
+     ▼ ActionExecutor._update_engagement()  ── EngageGate (common/engage.py)
+     │     palm held 0.5 s → engaged; fist held 0.3 s (or no hand for 3 s) → released
+     │     pointer_state {engaged, progress} → callback (WebSocket); repeated every 1 s and
+     │     when a hold is cancelled, so a UI that (re)connects catches up
      │
-     ├─ OK_SIGN gesture  → MouseControlAction.click()  (debounced 800ms)
+     ├─ engage/release gestures are reserved: never dispatched as mapped actions
+     │
+     ├─ (only while engaged, or always without a gate)
+     │     POINTING gesture → MouseControlAction.move(landmark[8].x, .y)
+     │     OK_SIGN gesture  → pinch: press() on the first frame (cursor position from
+     │                        press_lag_ms ago, then a short settle hold), the button stays down
+     │                        while pinching (= drag); release() when the pinch ends
+     │     scroll gesture (peace) → _scroll(): vertical hand movement → wheel steps
+     │     ActionExecutor._release_if_lost(): releases the button when the pinch is over, the
+     │                        hand is gone (0.3 s grace), control is released or actions are
+     │                        disabled; a failed release keeps the held state and is retried
+     │     (OK_SIGN comes from PinchTracker in hand_pipeline, with hysteresis, not from the raw label)
      │
      └─ other gestures ──▶ ActionMapper.get_action()
                                │
@@ -174,3 +188,11 @@ not on the hand-tracking thread that calls `execute()`. They are reported as exe
 once dispatched; failures are logged by the handler. An action that is still queued or
 running is not started again (no backlog when a command is slower than its cooldown), and
 a queued action is dropped if actions get disabled before it starts.
+
+## Single pointer hand
+`ActionExecutor._select_pointer_hand()` picks the one hand (POINTING or pinching) that drives the
+pointer: the one nearest to the tracked fingertip, or the most confident when nothing is tracked.
+It runs first in `execute()`; the other hands neither move the cursor nor keep the button down
+(`_release_if_lost` looks at the selected hand's gesture only). `MouseControlAction.tracker_params`
+(from `action.tracker`, written by `tools/tune_pointer.py --write-config`) overrides the
+`FingerTracker` constants.

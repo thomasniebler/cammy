@@ -24,6 +24,18 @@ def run(gate, gesture, start, seconds, fps=30):
 
 
 class TestEngageGate(unittest.TestCase):
+    def test_a_late_return_of_the_gesture_starts_a_new_hold(self):
+        g = EngageGate(engage_hold_s=0.5, gap_tolerance_s=0.2)
+        P, F = GestureType.OPEN_PALM, GestureType.POINTING
+        g.update([P], 0.0)
+        g.update([P], 0.2)
+        g.update([F], 0.4)  # palm gone for 0.2 s: still within tolerance
+        self.assertFalse(g.update([P], 0.7))  # 0.5 s since the last palm: expired, a new hold begins
+        self.assertEqual(g.progress, 0.0)
+        for step in (0.8, 0.9, 1.0, 1.1):
+            self.assertFalse(g.update([P], step))
+        self.assertTrue(g.update([P], 1.25))
+
     def test_engages_after_hold(self):
         g = EngageGate(engage_hold_s=0.5)
         t = run(g, O, 0, 0.3)
@@ -122,6 +134,37 @@ class TestExecutorWithGate(unittest.TestCase):
         ex.set_on_action_executed(events.append)
         ex.execute([hand(O)])
         self.assertIn({"type": "pointer_state", "engaged": True, "progress": 0.0}, events)
+
+    def test_a_cancelled_hold_is_broadcast_as_zero_progress(self):
+        ex, gate = self._executor(False)
+        events = []
+        ex.set_on_action_executed(events.append)
+        now = [100.0]
+        with mock.patch("time.monotonic", lambda: now[0]):
+            ex.execute([hand(O)])  # hold starts
+            now[0] += 0.1
+            ex.execute([hand(O)])  # progress > 0 is shown
+            now[0] += 0.5
+            ex.execute([hand(P)])  # hold abandoned: gap exceeded
+        states = [e for e in events if e["type"] == "pointer_state"]
+        self.assertEqual(states[-1], {"type": "pointer_state", "engaged": False, "progress": 0.0})
+
+    def test_state_is_repeated_so_a_new_ui_catches_up(self):
+        ex, gate = self._executor(True)
+        events = []
+        ex.set_on_action_executed(events.append)
+        now = [100.0]
+        with mock.patch("time.monotonic", lambda: now[0]):
+            ex.execute([hand(P)])
+            n = len([e for e in events if e["type"] == "pointer_state"])
+            now[0] += 0.3
+            ex.execute([hand(P)])  # too soon: no repeat
+            self.assertEqual(len([e for e in events if e["type"] == "pointer_state"]), n)
+            now[0] += 1.0
+            ex.execute([hand(P)])
+        states = [e for e in events if e["type"] == "pointer_state"]
+        self.assertEqual(len(states), n + 1)
+        self.assertTrue(states[-1]["engaged"])
 
     def test_releasing_resets_the_tracker(self):
         ex, gate = self._executor(True)

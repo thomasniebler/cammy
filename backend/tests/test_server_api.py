@@ -264,12 +264,23 @@ class TestSetDeviceConcurrency(unittest.TestCase):
 
 
 class TestMouseGestureThreshold(unittest.TestCase):
+    @staticmethod
+    def _pinching_landmarks():
+        """A hand whose thumb and index tips touch (what the pinch tracker needs for OK_SIGN)."""
+        lm = [[0.5, 0.5, 0.0]] * 21
+        lm[0] = [0.5, 0.8, 0.0]  # wrist; middle MCP (9) is 0.3 away
+        lm[4] = [0.5, 0.4, 0.0]
+        lm[8] = [0.5, 0.4, 0.0]
+        return lm
+
     def _pipeline(self, gesture, conf):
         from cammy.common.metrics import SystemMetrics
 
+        landmarks = self._pinching_landmarks()
+
         class Det:
             def detect(self, frame):
-                return [{"landmarks": [[0.5, 0.5, 0.0]] * 21, "hand_type": HandType.RIGHT, "confidence": 1.0}]
+                return [{"landmarks": landmarks, "hand_type": HandType.RIGHT, "confidence": 1.0}]
 
         class Cls:
             def classify(self, lm, ht):
