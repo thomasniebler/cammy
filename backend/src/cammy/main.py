@@ -24,6 +24,7 @@ from typing import Any, Optional, List
 from .camera_capture import CameraCapture, create_camera_capture
 from .face_pipeline import FacePipeline, create_face_pipeline
 from .face_process import FaceProcess
+from .screen_feedback import ScreenFeedback
 from .hand_pipeline import HandPipeline, create_hand_pipeline
 from .action_executor import ActionExecutor, create_action_executor
 from .server import CammyServer, create_server
@@ -56,6 +57,7 @@ class CammyApp:
 
         self._camera: Optional[CameraCapture] = None
         self._face_pipeline: Optional[Any] = None  # FacePipeline or FaceProcess
+        self._feedback: Optional[ScreenFeedback] = None
         self._hand_pipeline: Optional[HandPipeline] = None
         self._action_executor: Optional[ActionExecutor] = None
         self._server: Optional[CammyServer] = None
@@ -169,6 +171,13 @@ class CammyApp:
             metrics=self._metrics,
             hand_pipeline=self._hand_pipeline,
         )
+
+        # On-screen feedback (HUD); off without Wayland/GTK, or when configured off
+        feedback_position = self._config.action.screen_feedback
+        if feedback_position and feedback_position != "off":
+            self._feedback = ScreenFeedback(feedback_position)
+            if self._feedback.enabled:
+                self._action_executor.add_on_action_executed(self._feedback.handle)
 
         # Start components
         self._camera.start()
@@ -299,6 +308,8 @@ class CammyApp:
         if self._server:
             self._server.stop()
 
+        if self._feedback:
+            self._feedback.close()
         if self._face_pipeline:
             self._face_pipeline.close()
 

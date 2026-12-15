@@ -59,6 +59,9 @@ class ActionConfig:
 
     cooldown_ms: int = 1000
     enabled: bool = True
+    # Small on-screen indicator of the pointer state (Wayland layer-shell HUD):
+    # "off" or a position: top-right, top-left, bottom-right, bottom-left, top, bottom.
+    screen_feedback: str = "top-right"
     # Border of the camera frame (each side, 0-0.45) the finger pointer ignores:
     # the hand is tracked badly at the edge, so the screen edges are reached
     # from inside the frame.

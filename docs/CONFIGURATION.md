@@ -54,6 +54,17 @@ Speed-related settings:
   30 to 10 fps in dim light. This keeps the frame rate and gives a darker image
   instead (Linux/V4L2 only; the camera remembers the setting). Set it to `false`
   to get the camera's own behaviour back. Good light on your hands beats both.
+- `action.screen_feedback` (default `top-right`): a small on-screen indicator of
+  the pointer state, drawn as an overlay layer surface (wlr-layer-shell, so
+  Hyprland, sway, ...) that takes **no input and no focus**: clicks go straight
+  through. It shows a progress ring while the engage palm is held, "Pointer on"
+  (green) once engaged, "Button down" (red) during a press or drag, "Point a
+  finger" (orange) when engaged but no pointing hand is seen, and flashes
+  "Pointer off" on release; when idle it is hidden. Positions: `top-right`,
+  `top-left`, `bottom-right`, `bottom-left`, `top`, `bottom`; `off` disables it.
+  It runs as a helper process under the *system* Python (needs PyGObject, GTK 3
+  and gtk-layer-shell, e.g. Debian/Ubuntu `python3-gi gir1.2-gtklayershell-0.1`)
+  and switches itself off, with a log line, if those or Wayland are missing.
 - `action.pointer_margin` (default `0.12`): border of the camera frame the finger
   pointer ignores on each side. The hand is tracked badly at the frame edge, so the
   screen edges are reached from inside the frame. `0` uses the whole frame.

@@ -1021,6 +1021,17 @@ class ActionExecutor:
         """
         self._on_action_executed = callback
 
+    def add_on_action_executed(self, callback: Callable[[Dict[str, Any]], None]) -> None:
+        """Also call ``callback`` for every message, after the callback already set."""
+        previous = self._on_action_executed
+
+        def both(message: Dict[str, Any]) -> None:
+            if previous is not None:
+                previous(message)
+            callback(message)
+
+        self._on_action_executed = both
+
     def execute(
         self,
         hands: List[DetectedHand],
