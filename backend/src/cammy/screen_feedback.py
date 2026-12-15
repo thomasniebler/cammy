@@ -17,7 +17,8 @@ import shutil
 import subprocess
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from collections import deque
+from typing import Any, Deque, Dict, List, Optional
 
 from .common.logging import setup_logger
 
@@ -88,6 +89,11 @@ def find_system_python() -> Optional[str]:
 
 
 class ScreenFeedback:
+    """Runs the HUD helper and feeds it. Writing happens on its own thread, so a HUD that stops
+    reading its stdin can never stall the hand-processing thread that calls handle()."""
+
+    MAX_PENDING = 16  # updates waiting for the writer; the oldest are dropped (each is a full state)
+
     def __init__(self, position: str = "top-right", command: Optional[List[str]] = None) -> None:
         """
         Args:
@@ -96,7 +102,10 @@ class ScreenFeedback:
         """
         self._state = FeedbackState()
         self._proc: Optional[subprocess.Popen] = None
-        self._lock = threading.Lock()
+        self._cond = threading.Condition()
+        self._pending: Deque[bytes] = deque(maxlen=self.MAX_PENDING)
+        self._closed = False
+        self._writer: Optional[threading.Thread] = None
         self.enabled = False
         if command is None:
             if not os.environ.get("WAYLAND_DISPLAY"):
@@ -108,44 +117,69 @@ class ScreenFeedback:
                 return
             command = [python, str(HUD_SCRIPT), "--position", position]
         try:
-            self._proc = subprocess.Popen(
-                command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True, bufsize=1
-            )
+            self._proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
         except OSError as e:
             logger.warning(f"Screen feedback off: cannot start the HUD ({e})")
             return
         self.enabled = True
+        self._writer = threading.Thread(target=self._write_loop, name="HudWriter", daemon=True)
+        self._writer.start()
         logger.info(f"Screen feedback HUD started (pid {self._proc.pid}, {position})")
 
     def handle(self, message: Dict[str, Any]) -> None:
-        """Feed an executor message (cheap; ignores anything unrelated)."""
+        """Feed an executor message (cheap and never blocks; ignores anything unrelated)."""
         if not self.enabled:
             return
         new = self._state.update(message)
         if new is None:
             return
-        with self._lock:
+        proc = self._proc
+        if proc is None or proc.poll() is not None:
+            logger.warning("Screen feedback off: the HUD exited")
+            self.enabled = False
+            return
+        with self._cond:
+            self._pending.append((json.dumps(new) + "\n").encode())
+            self._cond.notify()
+
+    def _write_loop(self) -> None:
+        while True:
+            with self._cond:
+                while not self._pending and not self._closed:
+                    self._cond.wait()
+                if self._closed:
+                    return
+                data = self._pending.popleft()
             proc = self._proc
-            if proc is None:
-                return
             try:
-                if proc.poll() is not None:
-                    raise BrokenPipeError(f"HUD exited with {proc.returncode}")
-                proc.stdin.write(json.dumps(new) + "\n")
+                proc.stdin.write(data)  # may block if the HUD stops reading: only this thread waits
                 proc.stdin.flush()
-            except (OSError, ValueError, BrokenPipeError) as e:
-                logger.warning(f"Screen feedback off: {e}")
-                self.enabled = False
-                self._proc = None
+            except (OSError, ValueError, AttributeError) as e:
+                if not self._closed:
+                    logger.warning(f"Screen feedback off: {e}")
+                    self.enabled = False
+                return
 
     def close(self) -> None:
-        with self._lock:
-            proc, self._proc = self._proc, None
+        with self._cond:
+            self._closed = True
             self.enabled = False
+            self._cond.notify_all()
+        proc, self._proc = self._proc, None
         if proc is None:
             return
+        writer = self._writer
+        if writer is not None:
+            writer.join(timeout=0.5)
         try:
-            proc.stdin.close()
-            proc.wait(timeout=2)
-        except (OSError, subprocess.TimeoutExpired):
+            if writer is not None and writer.is_alive():
+                proc.kill()  # the HUD is not reading; killing also unblocks the writer
+            else:
+                proc.stdin.close()
+                proc.wait(timeout=2)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
             proc.kill()
+        try:
+            proc.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            pass

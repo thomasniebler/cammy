@@ -12,7 +12,6 @@ CODEMAP:
 - get_available_cameras(): Discover available camera devices
 """
 
-import fcntl
 import os
 import struct
 import threading
@@ -20,6 +19,11 @@ import time
 from pathlib import Path
 from typing import Optional, List, Callable, Any
 from dataclasses import dataclass
+
+try:  # POSIX only: the V4L2 frame-rate policy is an optimisation, never a requirement
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
 
 import cv2
 import numpy as np
@@ -91,6 +95,8 @@ _V4L2_EXPOSURE_APERTURE_PRIORITY = 3  # automatic exposure
 
 
 def _set_v4l2_control(fd: int, control_id: int, value: int) -> bool:
+    if fcntl is None:
+        return False
     try:
         fcntl.ioctl(fd, _VIDIOC_S_CTRL, struct.pack("Ii", control_id, value))
         return True
@@ -112,6 +118,8 @@ def apply_framerate_policy(device_index: int, keep_framerate: bool) -> bool:
         True if the control was written (False: not Linux/V4L2, or the camera
         does not have it - the camera is then left as it is).
     """
+    if fcntl is None:
+        return False  # not Linux: nothing to set
     try:
         fd = os.open(f"/dev/video{device_index}", os.O_RDWR)
     except OSError:
