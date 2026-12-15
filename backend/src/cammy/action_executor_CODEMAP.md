@@ -219,3 +219,13 @@ screen area, and the next sample re-reads the real cursor (`_read_cursor`: Hyprl
 or pyautogui) and seeds `_cursor` and `_history` from it without sending a move. While a press
 settles the cursor holds still and the held position is still appended to `_history`, so a quick
 second pinch (lag-compensated by `press_lag_ms`) lands on the true trajectory.
+
+## Pointer debug messages (`pointer_debug`)
+`MouseControlAction.debug_state()` returns the tracker's view in camera coordinates: `raw` (measured
+fingertip, None while coasting), `track` (filtered), `target` (where the cursor is aimed, with
+lookahead), `status` (`start`/`ok`/`rejected`/`coast`), `speed` and `button`. After every frame
+`ActionExecutor._emit_pointer_debug()` sends it through the executor callback (WebSocket) as
+`{"type": "pointer_debug", "active": true, "engaged": ..., ...}` while the pointer is in use, and
+exactly one `{"type": "pointer_debug", "active": false}` when the track ends (also on the no-hands
+early return). The frontend draws it as an overlay (`frontend/src/pointerDebug.ts`); the on-screen
+HUD uses the same messages (`screen_feedback.py`).

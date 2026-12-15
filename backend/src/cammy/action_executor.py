@@ -615,6 +615,7 @@ class MouseControlAction:
         self._lookahead_s = max(lookahead_ms, 0.0) / 1000.0
         self._last_pixel: Optional[Tuple[int, int]] = None
         self._tracker = FingerTracker(**self._valid_tracker_params(tracker_params))
+        self._last_raw: Optional[Tuple[float, float]] = None
         # Where the cursor was lately, to press where the finger was before the
         # pinch moved it (see press())
         self._history: Deque[Tuple[float, float, float]] = deque(maxlen=90)
@@ -699,8 +700,25 @@ class MouseControlAction:
         # Mirror X so that right-in-camera → right-on-screen
         if self._record:
             self._record.write(f"{now:.4f},{1.0 - norm_x:.5f},{norm_y:.5f}\n")
+        self._last_raw = (norm_x, norm_y)
         self._tracker.update(1.0 - norm_x, norm_y, now)
         return self._move_to_track(now)
+
+    def debug_state(self) -> Optional[Dict[str, Any]]:
+        """What the tracker is doing, in camera coordinates (for the UI debug view)."""
+        track = self.tracked_position()
+        if track is None:
+            return None
+        target = self._tracker.predicted(self._lookahead_s)
+        status = self._tracker.last_status
+        return {
+            "raw": None if status == "coast" or self._last_raw is None else list(self._last_raw),
+            "track": [round(track[0], 4), round(track[1], 4)],
+            "target": None if target is None else [round(1.0 - target[0], 4), round(target[1], 4)],
+            "status": status,
+            "speed": round(self._tracker.speed, 3),
+            "button": self.button_down,
+        }
 
     def tracked_position(self) -> Optional[Tuple[float, float]]:
         """The tracked fingertip in camera coordinates (None if not tracking)."""
@@ -1008,6 +1026,7 @@ class ActionExecutor:
         self._last_pinch_time = 0.0
         self._pinch_hand_type = None  # which hand pinched last (a lost hand is told from an opened one)
         self._press_started = 0.0
+        self._debug_sent = False
         # Shell commands and webhooks can take seconds; they must never stall
         # the hand-tracking loop that calls execute().
         self._slow_actions = ThreadPoolExecutor(max_workers=2, thread_name_prefix="SlowAction")
@@ -1063,6 +1082,7 @@ class ActionExecutor:
             elif pointer_active:
                 self._pointer_lost()
             self._scroll_last_y, self._scroll_acc = None, 0.0  # a returning hand starts afresh
+            self._emit_pointer_debug(pointer_active)
             return list(released)
 
         executed = list(released)
@@ -1175,6 +1195,7 @@ class ActionExecutor:
         if not scrolled:
             self._scroll_last_y, self._scroll_acc = None, 0.0
 
+        self._emit_pointer_debug(pointer_active)
         return executed
 
     def _notify_executed(
@@ -1307,6 +1328,28 @@ class ActionExecutor:
             # Show a running hold, tell the UI when it was cancelled (progress back to 0), and
             # repeat the state now and then so a UI that just connected or reloaded catches up
             self._notify_pointer_state()
+
+    def _emit_pointer_debug(self, pointer_active: bool) -> None:
+        """Send the tracker state to the UI (WebSocket) while the pointer is in use."""
+        if self._on_action_executed is None:
+            return
+        state = self._mouse_control.debug_state() if pointer_active else None
+        if state is None:
+            if self._debug_sent:  # tell the UI once that the track ended
+                self._debug_sent = False
+                self._send({"type": "pointer_debug", "active": False})
+            return
+        self._debug_sent = True
+        state.update({"type": "pointer_debug", "active": True, "engaged": self.engaged})
+        self._send(state)
+
+    def _send(self, message: Dict[str, Any]) -> None:
+        if self._on_action_executed is None:
+            return
+        try:
+            self._on_action_executed(message)
+        except Exception as e:
+            logger.warning(f"callback failed: {e}")
 
     # The pointer state is repeated this often even when nothing changed
     POINTER_STATE_HEARTBEAT_S = 1.0

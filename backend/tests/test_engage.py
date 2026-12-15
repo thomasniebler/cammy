@@ -154,6 +154,7 @@ class TestExecutorWithGate(unittest.TestCase):
 
     def test_a_cancelled_hold_is_broadcast_as_zero_progress(self):
         ex, gate = self._executor(False)
+        ex._mouse_control.debug_state.return_value = None
         events = []
         ex.set_on_action_executed(events.append)
         now = [100.0]
@@ -168,6 +169,7 @@ class TestExecutorWithGate(unittest.TestCase):
 
     def test_state_is_repeated_so_a_new_ui_catches_up(self):
         ex, gate = self._executor(True)
+        ex._mouse_control.debug_state.return_value = None
         events = []
         ex.set_on_action_executed(events.append)
         now = [100.0]

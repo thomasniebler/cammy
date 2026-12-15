@@ -138,3 +138,38 @@ class TestRecorderReusedPath(unittest.TestCase):
             rows = Path(f"{d}/run.frames.csv").read_text().strip().splitlines()
             self.assertEqual(len(rows), 6)  # one header, frames 0-4 of the last session only
             self.assertEqual([r.split(",")[0] for r in rows[1:]], ["0", "1", "2", "3", "4"])
+
+class TestDebugState(unittest.TestCase):
+    def test_tracker_reports_what_it_did(self):
+        tr = FingerTracker()
+        tr.update(0.5, 0.5, 0.0)
+        self.assertEqual(tr.last_status, "start")
+        for i in range(1, 15):
+            tr.update(0.5, 0.5, i / 30)
+        self.assertEqual(tr.last_status, "ok")
+        tr.update(0.95, 0.05, 15 / 30)
+        self.assertEqual(tr.last_status, "rejected")
+        tr.coast(16 / 30)
+        self.assertEqual(tr.last_status, "coast")
+
+    def test_mouse_action_debug_state_uses_camera_coordinates(self):
+        from cammy.action_executor import MouseControlAction
+
+        action = MouseControlAction(margin=0.0, lookahead_ms=0.0)
+        self.assertIsNone(action.debug_state())
+        action._hypr, action._screen_size = None, (1000, 1000)
+
+        class Fake:
+            def moveTo(s, x, y, duration=0):
+                pass
+
+        action._pyautogui = Fake()
+        for i in range(10):
+            action.move(0.3, 0.6, timestamp=i / 30)
+        state = action.debug_state()
+        self.assertEqual(state["raw"], [0.3, 0.6])
+        self.assertAlmostEqual(state["track"][0], 0.3, delta=0.01)  # unmirrored again
+        self.assertEqual(state["status"], "ok")
+        self.assertFalse(state["button"])
+        action.coast(timestamp=10 / 30)
+        self.assertIsNone(action.debug_state()["raw"])  # nothing was measured
