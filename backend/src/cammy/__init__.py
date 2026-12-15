@@ -2,24 +2,47 @@
 
 __version__ = "0.1.0"
 
-from .camera_capture import CameraCapture, create_camera_capture
-from .face_pipeline import FacePipeline, create_face_pipeline
-from .hand_pipeline import HandPipeline, create_hand_pipeline
-from .action_executor import ActionExecutor, create_action_executor
-from .server import CammyServer, create_server
-from .common import (
-    CammyConfig,
-    ConfigManager,
-    get_config_manager,
-    SystemMetrics,
-    ThreadSafeQueue,
-    PipelineQueue,
-    DetectedFace,
-    DetectedHand,
-    Action,
-    GestureType,
-    ActionType,
-)
+# Public names are resolved on first use (PEP 562): importing any submodule, such as the
+# lightweight cammy.ctl control CLI, must not load OpenCV, MediaPipe, TensorFlow and the server.
+_EXPORTS = {
+    "CameraCapture": ".camera_capture",
+    "create_camera_capture": ".camera_capture",
+    "FacePipeline": ".face_pipeline",
+    "create_face_pipeline": ".face_pipeline",
+    "HandPipeline": ".hand_pipeline",
+    "create_hand_pipeline": ".hand_pipeline",
+    "ActionExecutor": ".action_executor",
+    "create_action_executor": ".action_executor",
+    "CammyServer": ".server",
+    "create_server": ".server",
+    "CammyConfig": ".common",
+    "ConfigManager": ".common",
+    "get_config_manager": ".common",
+    "SystemMetrics": ".common",
+    "ThreadSafeQueue": ".common",
+    "PipelineQueue": ".common",
+    "DetectedFace": ".common",
+    "DetectedHand": ".common",
+    "Action": ".common",
+    "GestureType": ".common",
+    "ActionType": ".common",
+}
+
+
+def __getattr__(name):
+    module = _EXPORTS.get(name)
+    if module is None:
+        raise AttributeError(f"module 'cammy' has no attribute {name!r}")
+    import importlib
+
+    value = getattr(importlib.import_module(module, __name__), name)
+    globals()[name] = value  # resolved once
+    return value
+
+
+def __dir__():
+    return sorted(list(globals()) + list(_EXPORTS))
+
 
 __all__ = [
     # Version

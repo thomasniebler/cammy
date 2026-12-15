@@ -155,6 +155,32 @@ class TestStopBackend(unittest.TestCase):
             self.assertEqual(ctl.stop_backend(), "no running backend found")
 
 
+class TestLightweightImport(unittest.TestCase):
+    def run_py(self, code):
+        import subprocess
+
+        src = str(Path(__file__).parent.parent / "src")
+        return subprocess.run(
+            [sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {src!r}); {code}"],
+            capture_output=True, text=True, timeout=60,
+        )
+
+    def test_importing_ctl_does_not_load_the_backend(self):
+        r = self.run_py(
+            "import cammy.ctl; heavy = [m for m in ('cv2', 'mediapipe', 'tensorflow', 'cammy.hand_pipeline', "
+            "'cammy.server', 'cammy.face_pipeline') if m in sys.modules]; print(heavy)"
+        )
+        self.assertEqual(r.stdout.strip(), "[]", r.stderr)
+
+    def test_public_names_still_resolve_lazily(self):
+        r = self.run_py("import cammy; print(cammy.GestureType.FIST.value, cammy.ActionExecutor.__name__)")
+        self.assertEqual(r.stdout.split(), ["fist", "ActionExecutor"], r.stderr)
+
+    def test_unknown_attribute_raises(self):
+        r = self.run_py("import cammy; getattr(cammy, 'nope')")
+        self.assertIn("AttributeError", r.stderr)
+
+
 class TestBackendPattern(unittest.TestCase):
     """The pattern pgrep -f gets must find every way of starting the backend."""
 
