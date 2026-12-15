@@ -197,6 +197,16 @@ Shell commands and webhooks run on a small thread pool (`ActionExecutor._slow_ac
 not on the hand-tracking thread that calls `execute()`. They are reported as executed
 once dispatched; failures are logged by the handler. An action that is still queued or
 running is not started again (no backlog when a command is slower than its cooldown), and
+a queued action is dropped if actions get disabled before it starts.
+
+## Single pointer hand
+`ActionExecutor._select_pointer_hand()` picks the one hand (POINTING or pinching) that drives the
+pointer: the one nearest to the tracked fingertip, or the most confident when nothing is tracked.
+It runs first in `execute()`; the other hands neither move the cursor nor keep the button down
+(`_release_if_lost` looks at the selected hand's gesture only). `MouseControlAction.tracker_params`
+(from `action.tracker`, written by `tools/tune_pointer.py --write-config`) overrides the
+`FingerTracker` constants.
+
 a queued action is dropped if actions get disabled before it starts. `ActionExecutor.shutdown()`
 (called by `CammyApp.stop()`) disables actions, cancels queued ones and refuses new ones.
 

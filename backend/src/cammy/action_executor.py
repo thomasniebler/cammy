@@ -586,6 +586,7 @@ class MouseControlAction:
         mode: str = "absolute",
         gain_min: float = 0.6,
         gain_max: float = 2.5,
+        tracker_params: Optional[Dict[str, float]] = None,
     ):
         """Initialize mouse control action.
 
@@ -603,6 +604,7 @@ class MouseControlAction:
                 the cursor was.
             gain_min: Relative mode: cursor movement per finger movement at rest.
             gain_max: Relative mode: the same at ``RELATIVE_FAST_SPEED`` and above.
+            tracker_params: Overrides for ``FingerTracker`` (unknown keys are ignored)
         """
         self._relative = mode == "relative"
         self._gain_min = gain_min
@@ -612,7 +614,7 @@ class MouseControlAction:
         self._margin = min(max(margin, 0.0), 0.45)
         self._lookahead_s = max(lookahead_ms, 0.0) / 1000.0
         self._last_pixel: Optional[Tuple[int, int]] = None
-        self._tracker = FingerTracker()
+        self._tracker = FingerTracker(**self._valid_tracker_params(tracker_params))
         # Where the cursor was lately, to press where the finger was before the
         # pinch moved it (see press())
         self._history: Deque[Tuple[float, float, float]] = deque(maxlen=90)
@@ -660,6 +662,18 @@ class MouseControlAction:
             self._screen_size = self._pyautogui.size()
         return self._screen_size or (1920, 1080)
 
+    @staticmethod
+    def _valid_tracker_params(params: Optional[Dict[str, float]]) -> Dict[str, float]:
+        import inspect
+
+        if not params:
+            return {}
+        allowed = set(inspect.signature(FingerTracker.__init__).parameters) - {"self"}
+        unknown = set(params) - allowed
+        if unknown:
+            logger.warning(f"Ignoring unknown tracker parameters: {sorted(unknown)}")
+        return {k: v for k, v in params.items() if k in allowed}
+
     def _to_active(self, value: float) -> float:
         """Stretch the usable part of the frame (inside the margin) to 0-1."""
         span = 1.0 - 2.0 * self._margin
@@ -687,6 +701,11 @@ class MouseControlAction:
             self._record.write(f"{now:.4f},{1.0 - norm_x:.5f},{norm_y:.5f}\n")
         self._tracker.update(1.0 - norm_x, norm_y, now)
         return self._move_to_track(now)
+
+    def tracked_position(self) -> Optional[Tuple[float, float]]:
+        """The tracked fingertip in camera coordinates (None if not tracking)."""
+        pos = self._tracker.position
+        return None if pos is None else (1.0 - pos[0], pos[1])
 
     def coast(self, timestamp: Optional[float] = None) -> ActionResult:
         """The finger was not seen this frame: carry on along its trajectory."""
@@ -944,6 +963,7 @@ class ActionExecutor:
         pointer_mode: str = "absolute",
         pointer_gain_min: float = 0.6,
         pointer_gain_max: float = 2.5,
+        tracker_params: Optional[Dict[str, float]] = None,
     ):
         """Initialize action executor.
 
@@ -962,6 +982,7 @@ class ActionExecutor:
             pointer_mode: "absolute" or "relative" (see MouseControlAction)
             pointer_gain_min: Relative mode gain at rest
             pointer_gain_max: Relative mode gain at high finger speed
+            tracker_params: Overrides for the fingertip tracker
         """
         self._mapper = mapper or ActionMapper()
         self._cooldown_ms = cooldown_ms
@@ -975,6 +996,7 @@ class ActionExecutor:
             mode=pointer_mode,
             gain_min=pointer_gain_min,
             gain_max=pointer_gain_max,
+            tracker_params=tracker_params,
         )
         self._last_pointing_time = 0.0
         self._engage_gate = engage_gate
@@ -1030,7 +1052,9 @@ class ActionExecutor:
         """
         self._update_engagement(hands)
         pointer_active = self._pointer_active
-        released = self._release_if_lost(hands, pointer_active)
+        # One hand drives the pointer; only its gesture decides whether the button stays down
+        pointer_hand = self._select_pointer_hand(hands) if pointer_active else None
+        released = self._release_if_lost(hands, pointer_active, pointer_hand)
 
         if not self._enabled or not hands:
             # Reset mouse smoothing when no hands are visible
@@ -1069,6 +1093,15 @@ class ActionExecutor:
                 self._mouse_enabled
                 and not pointer_active
                 and gesture in (GestureType.POINTING, GestureType.OK_SIGN)
+            ):
+                continue
+
+            # One hand drives the pointer: a second pointing/pinching hand would
+            # make the cursor jump between the two fingertips every frame
+            if (
+                self._mouse_enabled
+                and gesture in (GestureType.POINTING, GestureType.OK_SIGN)
+                and hand is not pointer_hand
             ):
                 continue
 
@@ -1295,14 +1328,19 @@ class ActionExecutor:
     # A pinch that is not seen for this long is released (hand lost mid-drag)
     PINCH_LOST_GRACE_S: float = 0.3
 
-    def _release_if_lost(self, hands: List[DetectedHand], pointer_active: bool) -> List[Action]:
+    def _release_if_lost(
+        self,
+        hands: List[DetectedHand],
+        pointer_active: bool,
+        pointer_hand: Optional[DetectedHand] = None,
+    ) -> List[Action]:
         """Let go of the mouse button when the pinch is over or control is lost."""
         if not self._mouse_control.button_down:
             return []
         now = time.monotonic()
         if pointer_active:
-            if any(h.gesture == GestureType.OK_SIGN for h in hands):
-                return []  # still pinching
+            if pointer_hand is not None and pointer_hand.gesture == GestureType.OK_SIGN:
+                return []  # the driving hand is still pinching (another hand's pinch does not count)
             # The pinching hand is *lost* when no hand of its type is visible (a visible hand that
             # does not pinch has opened its fingers: that is a release). Another hand being in view
             # does not make the loss any less brief.
@@ -1328,6 +1366,30 @@ class ActionExecutor:
             cooldown_ms=0,
         )
         return [action]
+
+    def _select_pointer_hand(self, hands: List[DetectedHand]) -> Optional[DetectedHand]:
+        """The one hand that moves the cursor this frame.
+
+        Of the hands pointing or pinching, the one closest to where the pointer
+        was last tracked (the hand keeps its identity from frame to frame);
+        with no track yet, the most confident one.
+        """
+        candidates = [
+            h for h in hands
+            if h.gesture in (GestureType.POINTING, GestureType.OK_SIGN)
+            and h.landmarks and len(h.landmarks) > 8
+        ]
+        if not candidates:
+            return None
+        if len(candidates) == 1:
+            return candidates[0]
+        tracked = self._mouse_control.tracked_position()
+        if tracked is None:
+            return max(candidates, key=lambda h: h.gesture_confidence)
+        return min(
+            candidates,
+            key=lambda h: math.hypot(h.landmarks[8][0] - tracked[0], h.landmarks[8][1] - tracked[1]),
+        )
 
     def _select_scroll_hand(self, hands: List[DetectedHand]) -> Optional[DetectedHand]:
         """The one hand that scrolls: the one at the height scrolling continues from, else the first."""
@@ -1418,6 +1480,7 @@ def create_action_executor(
     pointer_mode: str = "absolute",
     pointer_gain_min: float = 0.6,
     pointer_gain_max: float = 2.5,
+    tracker_params: Optional[Dict[str, float]] = None,
 ) -> ActionExecutor:
     """Factory to create action executor.
 
@@ -1435,6 +1498,7 @@ def create_action_executor(
         pointer_mode: "absolute" or "relative"
         pointer_gain_min: Relative mode gain at rest
         pointer_gain_max: Relative mode gain at high finger speed
+        tracker_params: Overrides for the fingertip tracker
 
     Returns:
         ActionExecutor instance
@@ -1453,4 +1517,5 @@ def create_action_executor(
         pointer_mode=pointer_mode,
         pointer_gain_min=pointer_gain_min,
         pointer_gain_max=pointer_gain_max,
+        tracker_params=tracker_params,
     )

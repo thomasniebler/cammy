@@ -100,6 +100,8 @@ class FingerTracker:
         self._last_meas_t = 0.0
         self._outliers = 0
         self._last_outlier: Optional[Tuple[float, float, float]] = None  # x, y, t
+        # What the last update()/coast() did: start, ok, rejected, coast (for debug views)
+        self.last_status = ""
 
     @property
     def active(self) -> bool:
@@ -157,9 +159,11 @@ class FingerTracker:
         """Feed a measurement; returns the filtered position."""
         if self._axes is None or self._last_t is None or t <= self._last_t:
             self._start(x, y, t)
+            self.last_status = "start"
             return x, y
         if t - self._last_t > 0.5:
             self._start(x, y, t)  # lost for too long: this is a new track
+            self.last_status = "start"
             return x, y
 
         ax, ay = self._axes
@@ -187,13 +191,16 @@ class FingerTracker:
                     dt = t - prev[2]
                     self._axes[0].vel = (x - prev[0]) / dt
                     self._axes[1].vel = (y - prev[1]) / dt
+                self.last_status = "start"
                 return x, y
+            self.last_status = "rejected"
             return ax.pos, ay.pos  # ignore it: keep the prediction
         self._outliers = 0
         self._last_outlier = None
         self._last_meas_t = t
         ax.update(x)
         ay.update(y)
+        self.last_status = "ok"
         return ax.pos, ay.pos
 
     def coast(self, t: float) -> Optional[Tuple[float, float]]:
@@ -201,6 +208,7 @@ class FingerTracker:
         if self._axes is None or self._last_t is None or t <= self._last_t:
             return self.position
         self._advance(self._axes, t, self._coast_decay_s)
+        self.last_status = "coast"
         return self.position
 
     def predicted(self, lookahead_s: float) -> Optional[Tuple[float, float]]:

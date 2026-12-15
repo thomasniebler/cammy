@@ -70,6 +70,12 @@ tasks:
       - test-backend
       - test-frontend
 
+  tune-pointer:
+    desc: "Tune the pointer tracker on a recording: task tune-pointer -- run.csv [--write-config]"
+    dir: backend
+    cmds:
+      - uv run python -m cammy.tools.tune_pointer {{.CLI_ARGS}}
+
   test-backend:
     desc: Run backend tests
     dir: backend

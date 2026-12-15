@@ -135,6 +135,7 @@ class CammyApp:
             pointer_mode=self._config.action.pointer_mode,
             pointer_gain_min=self._config.action.pointer_gain_min,
             pointer_gain_max=self._config.action.pointer_gain_max,
+            tracker_params=self._config.action.tracker,
             scroll_gesture=self._scroll_gesture(),
             scroll_gain=self._config.action.scroll_gain,
             commands_manager=self._commands_manager,
