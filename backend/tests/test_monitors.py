@@ -198,12 +198,14 @@ class TestMouseControlMonitors(unittest.TestCase):
     def test_a_press_made_in_the_old_area_is_rebased_when_the_area_changes(self):
         mc = mouse_with([LAPTOP, EXTERNAL])
         mc._press_time, mc._press_pos, mc._offset = 100.0, (2880.0, 1080.0), (12.0, -7.0)
+        mc._offset_pending = True
         mc.set_monitor("DP-1")
         mc._sync_region()
         # no settle period against a pixel of the old area, no offset that keeps the cursor clamped
         self.assertEqual(mc._offset, (0.0, 0.0))
         self.assertEqual(mc._press_pos, (0.0, 0.0))
         self.assertEqual(mc._press_time, 0.0)
+        self.assertFalse(mc._offset_pending)  # the next move must not rebuild it from the old press
 
     def test_a_monitor_change_waits_for_the_move_in_flight(self):
         import threading

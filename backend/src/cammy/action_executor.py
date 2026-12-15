@@ -786,6 +786,7 @@ class MouseControlAction:
             self._press_time = 0.0
             self._press_pos = (0.0, 0.0)
             self._offset = (0.0, 0.0)
+            self._offset_pending = False
 
     def _get_screen_size(self) -> Tuple[int, int]:
         if self._hypr:
