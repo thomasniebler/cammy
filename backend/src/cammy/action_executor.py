@@ -26,6 +26,7 @@ from enum import Enum
 
 from .common.logging import setup_logger
 from .common.trajectory import FingerTracker
+from .common.engage import EngageGate
 from .common.types import (
     Action,
     ActionType,
@@ -708,6 +709,7 @@ class ActionExecutor:
         mouse_control_enabled: bool = True,
         pointer_margin: float = 0.12,
         pointer_lookahead_ms: float = 20.0,
+        engage_gate: Optional[EngageGate] = None,
     ):
         """Initialize action executor.
 
@@ -717,6 +719,8 @@ class ActionExecutor:
             mouse_control_enabled: Enable finger-pointer mouse control
             pointer_margin: Unused frame border for the pointer (see MouseControlAction)
             pointer_lookahead_ms: Pointer lookahead in milliseconds
+            engage_gate: If given, the pointer only works while the gate is
+                engaged (its two gestures are reserved for it); None = always on
         """
         self._mapper = mapper or ActionMapper()
         self._cooldown_ms = cooldown_ms
@@ -726,6 +730,7 @@ class ActionExecutor:
         self._shell = ShellAction()
         self._mouse_control = MouseControlAction(margin=pointer_margin, lookahead_ms=pointer_lookahead_ms)
         self._last_pointing_time = 0.0
+        self._engage_gate = engage_gate
         # Shell commands and webhooks can take seconds; they must never stall
         # the hand-tracking loop that calls execute().
         self._slow_actions = ThreadPoolExecutor(max_workers=2, thread_name_prefix="SlowAction")
@@ -741,6 +746,8 @@ class ActionExecutor:
 
         # Callback called after each successful action
         self._on_action_executed: Optional[Callable[[Dict[str, Any]], None]] = None
+        self._notified_progress = 0.0
+        self._notified_at = 0.0
 
     def set_on_action_executed(self, callback: Optional[Callable[[Dict[str, Any]], None]]) -> None:
         """Set a callback invoked after each executed action.
@@ -766,18 +773,21 @@ class ActionExecutor:
         Returns:
             List of executed actions
         """
+        self._update_engagement(hands)
+        pointer_active = self._pointer_active
+
         if not self._enabled or not hands:
             # Reset mouse smoothing when no hands are visible
             if not self._enabled:
                 self._mouse_control.reset_smoothing()  # disabled: no cursor output, not even coasting
-            elif self._mouse_enabled:
+            elif pointer_active:
                 self._pointer_lost()
             return []
 
         executed = []
 
         # Reset smoothing when no hand is pointing this frame
-        if self._mouse_enabled and not any(h.gesture == GestureType.POINTING for h in hands):
+        if pointer_active and not any(h.gesture == GestureType.POINTING for h in hands):
             if any(h.gesture == GestureType.OK_SIGN for h in hands):
                 pass  # a click is requested: hold the cursor where it is, do not glide away from the target
             else:
@@ -786,6 +796,22 @@ class ActionExecutor:
         for hand in hands:
             gesture = hand.gesture
             if gesture == GestureType.UNKNOWN or gesture == GestureType.NONE:
+                continue
+
+            # The engage/disengage gestures belong to the gate, not to mapped actions
+            if (
+                self._mouse_enabled
+                and self._engage_gate is not None
+                and gesture in self._engage_gate.reserved_gestures
+            ):
+                continue
+
+            # Not engaged: the pointer gestures do nothing
+            if (
+                self._mouse_enabled
+                and not pointer_active
+                and gesture in (GestureType.POINTING, GestureType.OK_SIGN)
+            ):
                 continue
 
             # ── Mouse pointer control ──────────────────────────────────────
@@ -948,6 +974,55 @@ class ActionExecutor:
         self._enabled = False
         self._slow_actions.shutdown(wait=False, cancel_futures=True)
 
+    @property
+    def _pointer_active(self) -> bool:
+        """Pointer control is on, and (if a gate is set) engaged."""
+        return self._mouse_enabled and (
+            self._engage_gate is None or self._engage_gate.engaged
+        )
+
+    @property
+    def engaged(self) -> bool:
+        """Whether pointer control is currently engaged (always True without a gate)."""
+        return self._engage_gate is None or self._engage_gate.engaged
+
+    def _update_engagement(self, hands: List[DetectedHand]) -> None:
+        gate = self._engage_gate
+        if gate is None or not self._mouse_enabled:
+            return
+        now = time.monotonic()
+        changed = gate.update([h.gesture for h in hands], now)
+        if changed:
+            logger.info("Pointer control %s", "engaged" if gate.engaged else "released")
+            if not gate.engaged:
+                self._mouse_control.reset_smoothing()
+            self._notify_pointer_state()
+        elif self._on_action_executed is not None and (
+            gate.progress > 0
+            or gate.progress != self._notified_progress
+            or now - self._notified_at >= self.POINTER_STATE_HEARTBEAT_S
+        ):
+            # Show a running hold, tell the UI when it was cancelled (progress back to 0), and
+            # repeat the state now and then so a UI that just connected or reloaded catches up
+            self._notify_pointer_state()
+
+    # The pointer state is repeated this often even when nothing changed
+    POINTER_STATE_HEARTBEAT_S = 1.0
+
+    def _notify_pointer_state(self) -> None:
+        if self._on_action_executed is None or self._engage_gate is None:
+            return
+        self._notified_progress = self._engage_gate.progress
+        self._notified_at = time.monotonic()
+        try:
+            self._on_action_executed({
+                "type": "pointer_state",
+                "engaged": self._engage_gate.engaged,
+                "progress": round(self._engage_gate.progress, 2),
+            })
+        except Exception as e:
+            logger.warning(f"pointer_state callback failed: {e}")
+
     # A pointing hand that vanishes for less than this keeps the cursor where
     # it is and the filter state; only a longer gap restarts the filter.
     POINTER_LOST_GRACE_S: float = 0.3
@@ -993,6 +1068,7 @@ def create_action_executor(
     mouse_control_enabled: bool = True,
     pointer_margin: float = 0.12,
     pointer_lookahead_ms: float = 20.0,
+    engage_gate: Optional[EngageGate] = None,
 ) -> ActionExecutor:
     """Factory to create action executor.
 
@@ -1003,6 +1079,7 @@ def create_action_executor(
         mouse_control_enabled: Enable finger-pointer mouse control
         pointer_margin: Unused frame border for the pointer
         pointer_lookahead_ms: Pointer lookahead in milliseconds
+        engage_gate: Gate the pointer must be engaged through (None = always on)
 
     Returns:
         ActionExecutor instance
@@ -1014,4 +1091,5 @@ def create_action_executor(
         mouse_control_enabled=mouse_control_enabled,
         pointer_margin=pointer_margin,
         pointer_lookahead_ms=pointer_lookahead_ms,
+        engage_gate=engage_gate,
     )

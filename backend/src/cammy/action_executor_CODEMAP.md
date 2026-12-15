@@ -40,11 +40,18 @@ src/cammy/action_executor.py
 ## Data Flow
 
 ```
-[DetectedHand]
+[DetectedHand list]
      │
-     ├─ POINTING gesture → MouseControlAction.move(landmark[8].x, .y)
+     ▼ ActionExecutor._update_engagement()  ── EngageGate (common/engage.py)
+     │     palm held 0.5 s → engaged; fist held 0.3 s (or no hand for 3 s) → released
+     │     pointer_state {engaged, progress} → callback (WebSocket); repeated every 1 s and
+     │     when a hold is cancelled, so a UI that (re)connects catches up
      │
-     ├─ OK_SIGN gesture  → MouseControlAction.click()  (debounced 800ms)
+     ├─ engage/release gestures are reserved: never dispatched as mapped actions
+     │
+     ├─ (only while engaged, or always without a gate)
+     │     POINTING gesture → MouseControlAction.move(landmark[8].x, .y)
+     │     OK_SIGN gesture  → MouseControlAction.click()  (debounced 800ms)
      │
      └─ other gestures ──▶ ActionMapper.get_action()
                                │

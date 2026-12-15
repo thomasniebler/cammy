@@ -321,6 +321,7 @@ function App() {
   const [identityMsg, setIdentityMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [enrolling, setEnrolling] = useState(false)
   const [metrics, setMetrics] = useState<BackendMetrics | null>(null)
+  const [pointer, setPointer] = useState<{ engaged: boolean; progress: number } | null>(null)
 
   // Command editor state
   const [editingCmd, setEditingCmd] = useState<Command | null>(null)
@@ -341,6 +342,9 @@ function App() {
       }
       if (data.type === 'gestures' || data.type === 'camera_frame') {
         setHands(data.gestures || [])
+      }
+      if (data.type === 'pointer_state') {
+        setPointer({ engaged: !!data.engaged, progress: Number(data.progress) || 0 })
       }
       if (data.type === 'action_executed') {
         setLastAction({
@@ -808,6 +812,18 @@ function App() {
                 <div className="metric-row"><span>Faces</span><span>{faces.length}</span></div>
                 <div className="metric-row"><span>Hands</span><span>{hands.length}</span></div>
                 <div className="metric-row"><span>Backend</span><span>{wsConnected ? '🟢' : '🔴'}</span></div>
+                {pointer && (
+                  <div className="metric-row">
+                    <span>Pointer control</span>
+                    <span>
+                      {pointer.engaged
+                        ? '🖐️ engaged'
+                        : pointer.progress > 0
+                          ? `✋ hold… ${Math.round(pointer.progress * 100)}%`
+                          : '⏸ idle (hold open palm)'}
+                    </span>
+                  </div>
+                )}
                 {metrics && (
                   <>
                     <div className="metric-row"><span>Camera fps</span><span>{metrics.fps.toFixed(1)}</span></div>

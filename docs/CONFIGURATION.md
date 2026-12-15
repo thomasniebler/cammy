@@ -67,6 +67,13 @@ Speed-related settings:
   With `CAMMY_RECORD_VIDEO=1` as well, the camera frames are saved next to it
   (`run.mp4` and `run.frames.csv` with gesture and fingertip per frame, same
   clock). The video shows your face and room: only enable it when you want it.
+- `action.require_engage` (default `true`): the pointer only works while *engaged*.
+  Hold `action.engage_gesture` (default `open_palm`) for `action.engage_hold_ms`
+  (500) to take over the mouse; hold `action.disengage_gesture` (`fist`) or leave
+  the camera for `action.engage_lost_timeout_s` (3) to release it. The two gestures
+  are reserved for this and do not trigger their mapped actions (by default
+  open palm = play, fist = pause); pick other gestures here if you need those, or
+  set `require_engage` to `false` to get the old always-on behaviour.
 - `performance.face_fps` caps face recognition (default 5 per second, `0` = every
   frame) so it does not take CPU away from hand tracking.
 - Live numbers: `curl http://localhost:50800/api/metrics` (`hand_end_to_end` is the

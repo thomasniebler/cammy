@@ -31,9 +31,10 @@ from .common.logging import setup_logger
 from .common.config import CammyConfig, ConfigManager, get_config_manager
 from .common.queue import ThreadSafeQueue, PipelineQueue
 from .common.metrics import SystemMetrics
-from .common.types import PipelineResult
+from .common.types import GestureType, PipelineResult
 from .common.commands import CommandsManager
 from .common.recorder import SessionRecorder
+from .common.engage import EngageGate
 
 
 logger = setup_logger(__name__)
@@ -67,6 +68,21 @@ class CammyApp:
         self._threads: List[threading.Thread] = []
 
         logger.info("CammyApp initialized")
+
+    def _make_engage_gate(self) -> Optional[EngageGate]:
+        action = self._config.action
+        if not action.require_engage:
+            return None
+        try:
+            return EngageGate(
+                engage_gesture=GestureType(action.engage_gesture),
+                disengage_gesture=GestureType(action.disengage_gesture),
+                engage_hold_s=action.engage_hold_ms / 1000.0,
+                lost_timeout_s=action.engage_lost_timeout_s,
+            )
+        except ValueError as e:
+            logger.warning(f"Invalid engage gesture in config ({e}); pointer is always on")
+            return None
 
     def start(self) -> None:
         """Start all components."""
@@ -106,6 +122,7 @@ class CammyApp:
             cooldown_ms=self._config.action.cooldown_ms,
             pointer_margin=self._config.action.pointer_margin,
             pointer_lookahead_ms=self._config.action.pointer_lookahead_ms,
+            engage_gate=self._make_engage_gate(),
             commands_manager=self._commands_manager,
         )
 
