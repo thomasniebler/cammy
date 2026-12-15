@@ -36,6 +36,23 @@ class TestEngageGate(unittest.TestCase):
             self.assertFalse(g.update([P], step))
         self.assertTrue(g.update([P], 1.25))
 
+    def test_slow_processing_does_not_break_a_continuous_hold(self):
+        g = EngageGate(engage_hold_s=0.5, gap_tolerance_s=0.2)
+        t, engaged = 0.0, False
+        for _ in range(8):  # an uninterrupted palm seen at 4 fps
+            engaged = g.update([O], t) or engaged
+            t += 0.25
+        self.assertTrue(engaged)
+
+    def test_slow_processing_still_releases_with_a_continuous_fist(self):
+        g = EngageGate(engage_hold_s=0.0, disengage_hold_s=0.5, gap_tolerance_s=0.2, lost_timeout_s=3.0)
+        g.update([O], 0.0)
+        self.assertTrue(g.engaged)
+        released = False
+        for i in range(8):
+            released = g.update([F], 1.0 + i * 0.25) or released
+        self.assertTrue(released)
+
     def test_engages_after_hold(self):
         g = EngageGate(engage_hold_s=0.5)
         t = run(g, O, 0, 0.3)
