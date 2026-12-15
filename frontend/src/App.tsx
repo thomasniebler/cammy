@@ -1,5 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useWebSocket } from './hooks/useWebSocket'
+import {
+  applyPointerDebug,
+  describeStatus,
+  emptyPointerDebug,
+  type PointerDebugMessage,
+  type PointerDebugState,
+} from './pointerDebug'
 
 interface DetectedFace {
   id: string
@@ -321,6 +328,8 @@ function App() {
   const [identityMsg, setIdentityMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [enrolling, setEnrolling] = useState(false)
   const [metrics, setMetrics] = useState<BackendMetrics | null>(null)
+  const [pointerDebug, setPointerDebug] = useState<PointerDebugState>(emptyPointerDebug)
+  const [showPointerDebug, setShowPointerDebug] = useState(true)
   const [pointer, setPointer] = useState<{ engaged: boolean; progress: number } | null>(null)
 
   // Command editor state
@@ -342,6 +351,9 @@ function App() {
       }
       if (data.type === 'gestures' || data.type === 'camera_frame') {
         setHands(data.gestures || [])
+      }
+      if (data.type === 'pointer_debug') {
+        setPointerDebug(prev => applyPointerDebug(prev, data as PointerDebugMessage))
       }
       if (data.type === 'pointer_state') {
         setPointer({ engaged: !!data.engaged, progress: Number(data.progress) || 0 })
@@ -634,7 +646,73 @@ function App() {
       ctx.lineWidth = 2
       ctx.stroke()
     })
-  }, [faces, hands, frameSize])
+
+    // Pointer debug view (issue #9): measured samples (grey), the tracker's
+    // path (blue), the cursor target with lookahead (green); glitches the gate
+    // ignored are crossed out in red, frames without a hand are dashed.
+    if (showPointerDebug && pointerDebug.trail.length > 0) {
+      const W = canvas.width
+      const H = canvas.height
+      const trail = pointerDebug.trail
+      const fade = pointerDebug.active ? 1 : 0.35
+      const at = (p: [number, number]) => [p[0] * W, p[1] * H] as const
+
+      // measured fingertip: dots
+      trail.forEach((pt, i) => {
+        if (!pt.raw) return
+        const [rx, ry] = at(pt.raw)
+        const age = (i + 1) / trail.length
+        if (pt.status === 'rejected') {
+          ctx.strokeStyle = `rgba(239, 68, 68, ${fade})`
+          ctx.lineWidth = 2
+          ctx.beginPath()
+          ctx.moveTo(rx - 7, ry - 7); ctx.lineTo(rx + 7, ry + 7)
+          ctx.moveTo(rx + 7, ry - 7); ctx.lineTo(rx - 7, ry + 7)
+          ctx.stroke()
+        } else {
+          ctx.fillStyle = `rgba(156, 163, 175, ${(0.15 + 0.6 * age) * fade})`
+          ctx.beginPath()
+          ctx.arc(rx, ry, 3, 0, Math.PI * 2)
+          ctx.fill()
+        }
+      })
+
+      // tracker path
+      ctx.lineWidth = 2.5
+      for (let i = 1; i < trail.length; i++) {
+        const [ax, ay] = at(trail[i - 1].track)
+        const [bx, by] = at(trail[i].track)
+        const coasting = trail[i].status === 'coast'
+        ctx.setLineDash(coasting ? [4, 4] : [])
+        ctx.strokeStyle = `rgba(59, 130, 246, ${(0.2 + 0.8 * (i / trail.length)) * fade})`
+        ctx.beginPath()
+        ctx.moveTo(ax, ay)
+        ctx.lineTo(bx, by)
+        ctx.stroke()
+      }
+      ctx.setLineDash([])
+
+      // cursor target = tracker position + lookahead
+      const last = trail[trail.length - 1]
+      if (last.target) {
+        const [tx, ty] = at(last.target)
+        const [px, py] = at(last.track)
+        ctx.strokeStyle = `rgba(34, 197, 94, ${fade})`
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.moveTo(px, py)
+        ctx.lineTo(tx, ty)
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.arc(tx, ty, pointerDebug.button ? 12 : 9, 0, Math.PI * 2)
+        ctx.stroke()
+        if (pointerDebug.button) {
+          ctx.fillStyle = 'rgba(34, 197, 94, 0.35)'
+          ctx.fill()
+        }
+      }
+    }
+  }, [faces, hands, frameSize, pointerDebug, showPointerDebug])
 
   useEffect(() => { drawDetections() }, [drawDetections])
 
@@ -675,6 +753,20 @@ function App() {
               ))}
             </select>
             {cameraError && <p className="form-error">{cameraError}</p>}
+            <label className="debug-toggle">
+              <input
+                type="checkbox"
+                checked={showPointerDebug}
+                onChange={e => setShowPointerDebug(e.target.checked)}
+              />{' '}
+              Pointer debug: <span className="debug-legend">
+                <span style={{ color: '#9ca3af' }}>● measured</span>{' '}
+                <span style={{ color: '#3b82f6' }}>━ tracked</span>{' '}
+                <span style={{ color: '#22c55e' }}>◯ cursor target</span>{' '}
+                <span style={{ color: '#ef4444' }}>✕ glitch ignored</span>
+              </span>
+            </label>
+            <p className="empty-hint debug-line">{describeStatus(pointerDebug)}</p>
             <p className="empty-hint debug-line">
               {hands.length === 0
                 ? 'Debug: no hand detected'

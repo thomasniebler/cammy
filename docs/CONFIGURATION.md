@@ -69,6 +69,13 @@ Speed-related settings:
   tool replays the recording through the tracker, scores jitter at rest and lag in
   motion against a non-causal smoothing of the same data, and searches for better
   parameters. It needs a minute or two of steady pointing to say anything useful.
+- **Pointer debug view** (UI, below the camera, on by default): over the camera
+  preview it draws the measured fingertip samples (grey dots), the tracker's path
+  (blue; dashed while coasting after the hand was lost), the cursor target with
+  lookahead (green circle, filled while the mouse button is down) and glitch
+  samples the outlier gate ignored (red crosses), plus a status line with the
+  finger speed. The backend sends `pointer_debug` messages over the WebSocket
+  while the pointer is in use.
 - `CAMMY_POINTER_LOG=/path/file.csv` (environment variable): record the raw
   fingertip stream (`t,x,y`; empty x/y = finger not seen) for offline tuning.
   With `CAMMY_RECORD_VIDEO=1` as well, the camera frames are saved next to it

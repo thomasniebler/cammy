@@ -75,6 +75,9 @@ class FakeMouse:
         self.calls.append(("scroll", n))
         return ActionResult.SUCCESS
 
+    def debug_state(self):
+        return None
+
     def coast(self, ts=None):
         return ActionResult.SKIP
 

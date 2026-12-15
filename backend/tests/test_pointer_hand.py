@@ -39,6 +39,9 @@ class RecordingMouse:
         self.button_down = False
         return ActionResult.SKIP
 
+    def debug_state(self):
+        return None
+
     def coast(self, ts=None):
         return ActionResult.SKIP
 
@@ -91,3 +94,24 @@ class TestSinglePointerHand(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPointerDebugMessages(unittest.TestCase):
+    def test_debug_state_is_sent_while_pointing_and_ended_once(self):
+        ex = ActionExecutor()
+        mouse = RecordingMouse()
+        mouse.debug_state = lambda: {"raw": [0.4, 0.4], "track": [0.4, 0.4], "target": [0.4, 0.4],
+                                     "status": "ok", "speed": 0.0, "button": False}
+        ex._mouse_control = mouse
+        events = []
+        ex.set_on_action_executed(events.append)
+        ex.execute([hand((0.4, 0.4))])
+        sent = [e for e in events if e["type"] == "pointer_debug"]
+        self.assertEqual(len(sent), 1)
+        self.assertTrue(sent[0]["active"])
+        self.assertEqual(sent[0]["track"], [0.4, 0.4])
+        mouse.debug_state = lambda: None
+        ex.execute([])
+        ex.execute([])
+        ended = [e for e in events if e["type"] == "pointer_debug" and not e["active"]]
+        self.assertEqual(len(ended), 1)  # once, not every frame
