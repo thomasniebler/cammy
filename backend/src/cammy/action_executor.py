@@ -1345,7 +1345,6 @@ class ActionExecutor:
         )
         return [action]
 
-<<<<<<< HEAD
     def _select_pointer_hand(self, hands: List[DetectedHand]) -> Optional[DetectedHand]:
         """The one hand that moves the cursor this frame.
 
@@ -1368,7 +1367,8 @@ class ActionExecutor:
         return min(
             candidates,
             key=lambda h: math.hypot(h.landmarks[8][0] - tracked[0], h.landmarks[8][1] - tracked[1]),
-=======
+        )
+
     def _select_scroll_hand(self, hands: List[DetectedHand]) -> Optional[DetectedHand]:
         """The one hand that scrolls: the one at the height scrolling continues from, else the first."""
         if self._scroll_gesture is None:
@@ -1384,7 +1384,6 @@ class ActionExecutor:
         return min(
             candidates,
             key=lambda h: abs((h.landmarks[8][1] + h.landmarks[12][1]) / 2.0 - self._scroll_last_y),
->>>>>>> feat/relative-pointer
         )
 
     def _scroll(self, hand: DetectedHand) -> None:
