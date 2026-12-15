@@ -60,6 +60,15 @@ class ActionConfig:
     # `engage_hold_ms` to take over the mouse, hold `disengage_gesture` (or leave
     # the camera for `engage_lost_timeout_s`) to release it. The two gestures are
     # then reserved and do not trigger their mapped actions. False = always on.
+    # A pinch (thumb tip to index tip) is the left mouse button: a short pinch
+    # clicks, a held one drags. The button goes down where the cursor was
+    # `press_lag_ms` ago, because the fingertip moves while the fingers close.
+    press_lag_ms: float = 150.0
+    # Gesture that scrolls with vertical hand movement ("" = off, e.g. to keep
+    # its mapped action) and its speed in wheel steps per camera-frame height
+    # (negative inverts the direction).
+    scroll_gesture: str = "peace"
+    scroll_gain: float = 30.0
     require_engage: bool = True
     engage_gesture: str = "open_palm"
     disengage_gesture: str = "fist"

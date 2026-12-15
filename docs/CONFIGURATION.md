@@ -74,6 +74,18 @@ Speed-related settings:
   are reserved for this and do not trigger their mapped actions (by default
   open palm = play, fist = pause); pick other gestures here if you need those, or
   set `require_engage` to `false` to get the old always-on behaviour.
+- **Pinch = left mouse button.** Touch thumb tip to index tip (measured relative to
+  hand size, with separate close/open thresholds so it does not flicker): a short
+  pinch clicks, a held pinch drags, and parting the fingers releases. The button
+  goes down where the cursor was `action.press_lag_ms` (default `150`) ago, since
+  the fingertip moves while the fingers close, and the cursor stays put while the
+  press settles. The button is always released if the hand is lost for 0.3 s,
+  pointer control is released, or it is disabled.
+- **Scroll.** Hold `action.scroll_gesture` (default `peace`, i.e. index and middle
+  finger up) and move the hand up/down. `action.scroll_gain` is wheel steps per
+  camera-frame height (default `30`, negative inverts the direction). The gesture
+  is then reserved for scrolling; set `scroll_gesture` to `""` to keep its mapped
+  action (default: next track).
 - `performance.face_fps` caps face recognition (default 5 per second, `0` = every
   frame) so it does not take CPU away from hand tracking.
 - Live numbers: `curl http://localhost:50800/api/metrics` (`hand_end_to_end` is the

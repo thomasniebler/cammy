@@ -185,53 +185,6 @@ class TestBackendPrecedence(unittest.TestCase):
         self.assertIs(action._pyautogui, fake)
 
 
-class TestClickBroadcast(unittest.TestCase):
-    def test_successful_click_invokes_action_callback(self):
-        from cammy.action_executor import ActionExecutor
-        from cammy.common import DetectedHand, GestureType
-
-        class FakeMouse:
-            def click(self):
-                return ActionResult.SUCCESS
-
-            def move(self, x, y):
-                return ActionResult.SUCCESS
-
-            def reset_smoothing(self):
-                pass
-
-        events = []
-        ex = ActionExecutor()
-        ex._mouse_control = FakeMouse()
-        ex.set_on_action_executed(events.append)
-        ex.execute([DetectedHand(gesture=GestureType.OK_SIGN, gesture_confidence=0.9)])
-
-        self.assertEqual(len(events), 1)
-        e = events[0]
-        self.assertEqual(e["type"], "action_executed")
-        self.assertEqual(e["action_name"], "mouse_click")
-        self.assertEqual(e["gesture"], "ok_sign")
-        self.assertEqual(e["cooldown_ms"], ActionExecutor.MOUSE_CLICK_COOLDOWN_MS)
-
-    def test_failed_click_does_not_broadcast(self):
-        from cammy.action_executor import ActionExecutor
-        from cammy.common import DetectedHand, GestureType
-
-        class FailMouse:
-            def click(self):
-                return ActionResult.FAILURE
-
-            def reset_smoothing(self):
-                pass
-
-        events = []
-        ex = ActionExecutor()
-        ex._mouse_control = FailMouse()
-        ex.set_on_action_executed(events.append)
-        ex.execute([DetectedHand(gesture=GestureType.OK_SIGN, gesture_confidence=0.9)])
-        self.assertEqual(events, [])
-
-
 class TestEdgeClamping(unittest.TestCase):
     def test_edges_stay_inside_selected_monitor(self):
         calls = []

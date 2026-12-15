@@ -20,6 +20,7 @@ import cv2
 import numpy as np
 
 from .common.logging import setup_logger
+from .common.pinch import PinchTracker
 from .common.queue import ThreadSafeQueue
 from .common.metrics import SystemMetrics, LatencyTracker
 from .common.types import (
@@ -54,6 +55,8 @@ _HAND_MODEL_URL = (
 
 
 # Gestures reserved for mouse control and their minimum classifier confidence
+# Raw labels a pinch may take over (the others have their own meaning)
+PINCH_OVERRIDABLE = (GestureType.POINTING, GestureType.OK_SIGN, GestureType.UNKNOWN)
 MOUSE_GESTURES = (GestureType.POINTING, GestureType.OK_SIGN)
 MOUSE_GESTURE_MIN_CONFIDENCE = 0.65
 
@@ -396,6 +399,7 @@ class HandPipeline:
         )
         self._classifier = GestureClassifier(use_builtin=use_builtin_gestures)
         self._stabilizer = GestureStabilizer()
+        self._pinch = PinchTracker()
 
         self._running = False
         self._input_queue: Optional[ThreadSafeQueue] = None
@@ -453,9 +457,20 @@ class HandPipeline:
 
         stable = self._stabilizer.update({c[0]: c[4] for c in classified})
 
+        self._pinch.forget([c[0] for c in classified])
         hands = []
         for key, landmarks, hand_type, confidence, raw_gesture, gesture_conf in classified:
             gesture = stable[key]
+            # A pinch is read from the landmarks directly (with hysteresis), so a
+            # mouse press starts and ends on the frame the fingers touch/part
+            # rather than after the label debounce. Hands showing a clearly
+            # different gesture (fist, open palm, ...) are left alone.
+            pinching = self._pinch.update(key, landmarks)
+            if pinching and raw_gesture in PINCH_OVERRIDABLE:
+                gesture, gesture_conf = GestureType.OK_SIGN, max(gesture_conf, 0.8)
+            elif gesture == GestureType.OK_SIGN and raw_gesture != GestureType.OK_SIGN:
+                # Pinch over: do not hold the OK label through the debounce
+                gesture = raw_gesture
             if gesture != raw_gesture:
                 # Holding the previous gesture through a noisy frame: its
                 # confidence is the old one's, not this frame's.

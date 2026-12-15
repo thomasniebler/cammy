@@ -69,6 +69,14 @@ class CammyApp:
 
         logger.info("CammyApp initialized")
 
+    def _scroll_gesture(self) -> Optional[GestureType]:
+        name = self._config.action.scroll_gesture
+        try:
+            return GestureType(name) if name else None
+        except ValueError:
+            logger.warning(f"Invalid scroll gesture in config: {name!r}; scrolling is off")
+            return None
+
     def _make_engage_gate(self) -> Optional[EngageGate]:
         action = self._config.action
         if not action.require_engage:
@@ -122,6 +130,9 @@ class CammyApp:
             pointer_margin=self._config.action.pointer_margin,
             pointer_lookahead_ms=self._config.action.pointer_lookahead_ms,
             engage_gate=self._make_engage_gate(),
+            press_lag_ms=self._config.action.press_lag_ms,
+            scroll_gesture=self._scroll_gesture(),
+            scroll_gain=self._config.action.scroll_gain,
             commands_manager=self._commands_manager,
         )
 
