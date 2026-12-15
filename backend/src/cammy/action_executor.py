@@ -774,6 +774,7 @@ class MouseControlAction:
             self._rel_pos = None  # relative mode: find the real cursor again
             self._rel_prev = None
             self._last_pixel = None  # absolute mode: the same pixel is a different place now
+            self._history.clear()  # positions of the old area must not feed lag-compensated presses
 
     def _get_screen_size(self) -> Tuple[int, int]:
         if self._hypr:
