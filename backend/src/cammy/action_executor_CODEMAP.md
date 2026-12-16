@@ -250,3 +250,19 @@ lookahead), `status` (`start`/`ok`/`rejected`/`coast`), `speed` and `button`. Af
 exactly one `{"type": "pointer_debug", "active": false}` when the track ends (also on the no-hands
 early return). The frontend draws it as an overlay (`frontend/src/pointerDebug.ts`); the on-screen
 HUD uses the same messages (`screen_feedback.py`).
+
+## Key presses
+
+`KeyPressAction` sends keys through `YdotoolKeyboard` (ydotool/uinput, needs `ydotoold`; works
+on Wayland and X11) and falls back to `pyautogui`. Key names and `+` combinations
+(`ctrl+shift+t`) are translated in `common/keys.py`. Without any backend the action returns
+`SKIP`; the `action_executed` message then carries `"result": "skip"` so the UI can say the
+key was not sent. `ActionExecutor.key_backend` names the backend in use.
+
+## Reserved gestures
+
+`ActionExecutor.reserved_gestures()` lists the gestures the pointer takes before the
+gesture → command mapping is consulted (pointing, pinch, engage/disengage, scroll), with a
+reason each. `ActionMapper.remove_mapping()` unmaps a gesture. `CommandsManager` only fills
+in defaults for a section missing from `commands.json`: a deleted command or mapping stays
+deleted across restarts.

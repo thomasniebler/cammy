@@ -48,8 +48,9 @@ src/cammy/server.py
 | POST | `/camera` | Switch camera `{device_index}` (422 if it cannot be opened) |
 | DELETE | `/identities/{name}` | Delete identity |
 | GET | `/metrics` | Live metrics: camera `fps`, `rates` (hand/face frames per second), per-stage latency incl. `hand_end_to_end` (capture → reaction) |
-| GET | `/gestures/mapping` | Get gesture mappings |
-| POST | `/gestures/mapping` | Set gesture mapping |
+| GET | `/gestures/mapping` | `mappings` (gesture → command), `gestures` (every mappable gesture with `reserved`: why a mapped command cannot fire for it right now, or null), `key_backend` |
+| POST | `/gestures/mapping` | Set gesture mapping (400 for an unknown gesture or command) |
+| DELETE | `/gestures/mapping/{gesture}` | Remove a gesture's mapping |
 | GET | `/monitors` | Monitor discovery: `{supported, target, active: {name,x,y,width,height}, monitors: [...]}`; `supported` is false (empty list) without the Hyprland backend; refreshes the layout |
 | POST | `/monitor` | Select the screen area the camera maps onto `{target}`: `focused`, `all` or a monitor name; applied at once and persisted as `action.pointer_monitor` (422 for an unknown target or when unsupported, nothing persisted) |
 | GET | `/action/status` | Switches and pointer state: `{enabled, mouse_control, engaged, button_down}` (used by `cammy-ctl`) |

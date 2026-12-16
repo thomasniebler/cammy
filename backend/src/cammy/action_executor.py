@@ -35,6 +35,7 @@ from .common.types import (
     GestureType,
     GESTURE_ACTION_MAPPING,
 )
+from .common.keys import key_events, parse_combo
 from .common.commands import CommandDef, CommandsManager
 
 
@@ -221,6 +222,14 @@ class ActionMapper:
             assert self._mapping is not None
             self._mapping[gesture] = action_name
 
+    def remove_mapping(self, gesture: GestureType) -> None:
+        """Remove a gesture's mapping (the gesture then triggers nothing)."""
+        if self._commands_manager is not None:
+            self._commands_manager.remove_gesture_mapping(gesture.name.lower())
+        else:
+            assert self._mapping is not None
+            self._mapping.pop(gesture, None)
+
     def get_action(self, gesture: GestureType) -> Optional[ActionConfig]:
         """Get action config for a gesture."""
         if self._commands_manager is not None:
@@ -267,13 +276,53 @@ class ActionMapper:
         return self._action_configs.copy()
 
 
+class YdotoolKeyboard:
+    """Key presses through ydotool (uinput): works on Wayland and X11 alike.
+
+    Needs the ``ydotool`` binary and a running ``ydotoold`` (its socket).
+    """
+
+    def __init__(self) -> None:
+        import os
+        import shutil
+
+        self._ydotool = shutil.which("ydotool")
+        self._env = dict(os.environ)
+        self.available = False
+        if not self._ydotool or not hasattr(os, "getuid"):
+            return
+        runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+        self._env.setdefault("YDOTOOL_SOCKET", f"{runtime}/.ydotool_socket")
+        self.available = os.path.exists(self._env["YDOTOOL_SOCKET"])
+
+    def press(self, key: str, count: int = 1) -> bool:
+        """Press a key or "+"-joined combination ``count`` times.
+
+        Raises:
+            ValueError: unknown key name.
+        """
+        import subprocess
+
+        args = key_events(parse_combo(key), count)
+        r = subprocess.run(
+            [self._ydotool, "key", *args], env=self._env, capture_output=True, timeout=2
+        )
+        return r.returncode == 0
+
+
 class KeyPressAction:
-    """Execute keyboard press actions."""
+    """Execute keyboard press actions (ydotool if available, else pyautogui)."""
 
     def __init__(self):
         """Initialize key press action."""
         self._pyautogui = None
-        if PYAUTOGUI_AVAILABLE:
+        self._ydotool: Optional[YdotoolKeyboard] = None
+        keyboard = YdotoolKeyboard()
+        if keyboard.available:
+            # Preferred: pyautogui may import under XWayland yet only reach X11 windows
+            self._ydotool = keyboard
+            logger.info("KeyPressAction initialized with ydotool")
+        elif PYAUTOGUI_AVAILABLE:
             import pyautogui
 
             self._pyautogui = pyautogui
@@ -281,7 +330,14 @@ class KeyPressAction:
             self._pyautogui.PAUSE = 0.1
             logger.info("KeyPressAction initialized with pyautogui")
         else:
-            logger.warning("pyautogui not available")
+            logger.warning("No key backend: neither ydotool (with ydotoold) nor pyautogui")
+
+    @property
+    def backend(self) -> Optional[str]:
+        """Name of the key backend in use, None if key presses cannot be sent."""
+        if self._ydotool:
+            return "ydotool"
+        return "pyautogui" if self._pyautogui else None
 
     def execute(self, payload: Dict[str, Any]) -> ActionResult:
         """Execute key press.
@@ -292,16 +348,27 @@ class KeyPressAction:
         Returns:
             ActionResult
         """
-        if not self._pyautogui:
-            logger.debug("KeyPress skipped (no pyautogui)")
+        if not self._pyautogui and not self._ydotool:
+            logger.debug("KeyPress skipped (no key backend)")
             return ActionResult.SKIP
 
-        key = payload.get("key", "")
+        key = str(payload.get("key", ""))
         count = payload.get("count", 1)
 
         try:
+            if self._ydotool:
+                try:
+                    ok = self._ydotool.press(key, count)
+                except ValueError as e:
+                    logger.warning(f"KeyPress: {e}")
+                    return ActionResult.FAILURE
+                return ActionResult.SUCCESS if ok else ActionResult.FAILURE
+            keys = [k.strip() for k in key.split("+")] if "+" in key and key != "+" else [key]
             for _ in range(count):
-                self._pyautogui.press(key)
+                if len(keys) > 1:
+                    self._pyautogui.hotkey(*keys)
+                else:
+                    self._pyautogui.press(key)
             logger.debug(f"KeyPress: {key} x{count}")
             return ActionResult.SUCCESS
         except Exception as e:
@@ -1353,6 +1420,7 @@ class ActionExecutor:
                     gesture=gesture,
                     timestamp=action.timestamp,
                     cooldown_ms=action_config.cooldown_ms,
+                    result=result,
                 )
 
         if not scrolled:
@@ -1368,8 +1436,13 @@ class ActionExecutor:
         gesture: GestureType,
         timestamp: float,
         cooldown_ms: int,
+        result: ActionResult = ActionResult.SUCCESS,
     ) -> None:
-        """Tell the action_executed callback (WebSocket broadcast) about an action."""
+        """Tell the action_executed callback (WebSocket broadcast) about an action.
+
+        ``result`` "skip" means the gesture was recognised but nothing could be
+        sent (no key backend), so the UI can say so instead of showing success.
+        """
         if self._on_action_executed is None:
             return
         try:
@@ -1380,6 +1453,7 @@ class ActionExecutor:
                 "gesture": gesture.name.lower(),
                 "timestamp": timestamp,
                 "cooldown_ms": cooldown_ms,
+                "result": result.value,
             })
         except Exception as e:
             logger.warning(f"action_executed callback failed: {e}")
@@ -1432,6 +1506,28 @@ class ActionExecutor:
         else:
             # Default: keypress
             return self._key_press.execute(config.payload)
+
+    def reserved_gestures(self) -> Dict[str, str]:
+        """Gestures a mapped command can never fire for right now, with the reason.
+
+        The pointer takes them before the gesture -> command mapping is looked at.
+        """
+        reserved: Dict[str, str] = {}
+        if not self._mouse_enabled:
+            return reserved
+        reserved[GestureType.POINTING.value] = "moves the pointer"
+        reserved[GestureType.OK_SIGN.value] = "mouse button (pinch)"
+        if self._engage_gate is not None:
+            for gesture in self._engage_gate.reserved_gestures:
+                reserved[gesture.value] = "takes / releases pointer control"
+        if self._scroll_gesture is not None:
+            reserved.setdefault(self._scroll_gesture.value, "scrolls")
+        return reserved
+
+    @property
+    def key_backend(self) -> Optional[str]:
+        """Key backend in use ("ydotool", "pyautogui") or None."""
+        return self._key_press.backend
 
     def set_cooldown(self, action_name: str, cooldown_ms: int) -> None:
         """Set cooldown for a specific action."""

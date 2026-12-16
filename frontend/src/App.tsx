@@ -52,12 +52,18 @@ interface GestureMapping {
   label: string
 }
 
+interface GestureInfo {
+  name: string
+  reserved: string | null   // why a mapped command never fires for it right now
+}
+
 interface LastAction {
   action_name: string
   label: string
   gesture: string
   timestamp: number   // seconds (unix)
   cooldown_ms: number
+  result?: string     // "skip": recognised, but nothing could be sent
 }
 
 interface BackendMetrics {
@@ -302,9 +308,15 @@ function CooldownBar({ lastAction }: { lastAction: LastAction | null }) {
           <div className="last-action-label">{lastAction.label || lastAction.action_name}</div>
           <div className="last-action-gesture">{lastAction.gesture}</div>
         </div>
-        <span className={`last-action-status ${ready ? 'ready' : 'cooling'}`}>
-          {ready ? '✓ Ready' : '⏳ Cooling'}
-        </span>
+        {lastAction.result === 'skip' ? (
+          <span className="last-action-status cooling" title="No key backend: start ydotoold">
+            ⚠ Not sent
+          </span>
+        ) : (
+          <span className={`last-action-status ${ready ? 'ready' : 'cooling'}`}>
+            {ready ? '✓ Ready' : '⏳ Cooling'}
+          </span>
+        )}
       </div>
       <div className="cooldown-bar-container">
         <div
@@ -324,6 +336,9 @@ function App() {
   const [identities, setIdentities] = useState<Identity[]>([])
   const [commands, setCommands] = useState<Command[]>([])
   const [gestureMappings, setGestureMappings] = useState<GestureMapping[]>([])
+  const [gestures, setGestures] = useState<GestureInfo[]>([])
+  const [keyBackend, setKeyBackend] = useState<string | null | undefined>(undefined)
+  const [mappingError, setMappingError] = useState<string | null>(null)
   const [actionsEnabled, setActionsEnabled] = useState(true)
   const [lastAction, setLastAction] = useState<LastAction | null>(null)
   const [cameras, setCameras] = useState<{ index: number; name: string }[]>([])
@@ -375,6 +390,7 @@ function App() {
           gesture: data.gesture,
           timestamp: data.timestamp,
           cooldown_ms: data.cooldown_ms,
+          result: data.result,
         })
       }
     } catch {
@@ -531,6 +547,8 @@ function App() {
       const res = await fetch('/api/gestures/mapping')
       const data = await res.json()
       const mappings = data.mappings || {}
+      setGestures(Array.isArray(data.gestures) ? data.gestures : [])
+      setKeyBackend(data.key_backend)
       setGestureMappings(
         Object.entries(mappings).map(([gesture, val]) => {
           const v = val as { action: string; label: string } | string
@@ -539,13 +557,10 @@ function App() {
         })
       )
     } catch {
-      setGestureMappings([
-        { gesture: 'fist',        action: 'media_pause', label: 'Pause' },
-        { gesture: 'open_palm',   action: 'media_play',  label: 'Play' },
-        { gesture: 'thumbs_up',   action: 'volume_up',   label: 'Volume Up' },
-        { gesture: 'thumbs_down', action: 'volume_down', label: 'Volume Down' },
-        { gesture: 'peace',       action: 'media_next',  label: 'Next Track' },
-      ])
+      // Show nothing rather than made-up mappings that cannot be saved
+      setGestureMappings([])
+      setGestures([])
+      setMappingError('API not available')
     }
   }
 
@@ -559,17 +574,25 @@ function App() {
 
   // ── Gesture mapping ─────────────────────────────────────────────────────────
   async function handleMappingChange(gesture: string, action: string) {
+    setMappingError(null)
     try {
-      await fetch('/api/gestures/mapping', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ gesture, action }),
-      })
-      const cmd = commands.find(c => c.name === action)
-      setGestureMappings(prev =>
-        prev.map(m => m.gesture === gesture ? { ...m, action, label: cmd?.label ?? action } : m)
-      )
-    } catch { /* API not available */ }
+      // '' = no action: the mapping is removed
+      const res = action === ''
+        ? await fetch(`/api/gestures/mapping/${encodeURIComponent(gesture)}`, { method: 'DELETE' })
+        : await fetch('/api/gestures/mapping', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ gesture, action }),
+          })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        setMappingError(err.detail || 'Could not save mapping')
+      }
+    } catch {
+      setMappingError('API not available')
+      return
+    }
+    await fetchGestureMappings()
   }
 
   // ── Commands CRUD ───────────────────────────────────────────────────────────
@@ -605,6 +628,8 @@ function App() {
     try {
       await fetch(`/api/commands/${name}`, { method: 'DELETE' })
       setCommands(prev => prev.filter(c => c.name !== name))
+      // The backend drops the mappings that pointed at this command
+      await fetchGestureMappings()
     } catch { /* API not available */ }
   }
 
@@ -914,20 +939,41 @@ function App() {
             <div className="card">
               <h2>Gesture Mappings</h2>
               <div className="gesture-mapping">
-                {gestureMappings.map(mapping => (
-                  <div key={mapping.gesture} className="mapping-item">
-                    <span>{GESTURE_EMOJI[mapping.gesture] ?? '🤚'} {mapping.gesture}</span>
-                    <select
-                      value={mapping.action}
-                      onChange={(e) => handleMappingChange(mapping.gesture, e.target.value)}
-                    >
-                      {commands.map(cmd => (
-                        <option key={cmd.name} value={cmd.name}>{cmd.label || cmd.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
+                {(gestures.length > 0
+                  ? gestures
+                  : gestureMappings.map(m => ({ name: m.gesture, reserved: null }))
+                ).map(g => {
+                  const mapped = gestureMappings.find(m => m.gesture === g.name)
+                  return (
+                    <div key={g.name} className="mapping-item">
+                      <span>
+                        {GESTURE_EMOJI[g.name] ?? '🤚'} {g.name}
+                        {g.reserved && (
+                          <small className="mapping-reserved" title="A mapped command does not fire while the pointer uses this gesture">
+                            {' '}in use: {g.reserved}
+                          </small>
+                        )}
+                      </span>
+                      <select
+                        aria-label={`Command for ${g.name}`}
+                        value={mapped?.action ?? ''}
+                        onChange={(e) => handleMappingChange(g.name, e.target.value)}
+                      >
+                        <option value="">— no action —</option>
+                        {commands.map(cmd => (
+                          <option key={cmd.name} value={cmd.name}>{cmd.label || cmd.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )
+                })}
               </div>
+              {mappingError && <p className="form-error">{mappingError}</p>}
+              {keyBackend === null && (
+                <p className="form-error">
+                  Key presses cannot be sent: no key backend. Start ydotoold (or install pyautogui on X11).
+                </p>
+              )}
             </div>
 
             {/* Identities */}

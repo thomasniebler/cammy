@@ -108,7 +108,9 @@ If detection is slow, edit `~/.config/cammy/config.json`:
 
 ### Actions Not Working
 
-Actions require `pyautogui`. Install with:
+Key presses go through `ydotool` when `ydotoold` is running (Wayland and X11); letter
+keys follow a US layout (see `common/keys.py`). Otherwise they need `pyautogui` (X11 only).
+Install with:
 
 ```bash
 uv pip install pyautogui

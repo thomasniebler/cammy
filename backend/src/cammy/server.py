@@ -24,6 +24,7 @@ import uuid
 
 from .common.logging import setup_logger
 from .common.types import is_valid_identity_name, PipelineResult, DetectedFace, DetectedHand, Action
+from .common.types import MAPPABLE_GESTURES
 from .common.commands import CommandDef, CommandsManager
 
 
@@ -533,7 +534,17 @@ class RestAPI:
                         "action": action_name,
                         "label": label,
                     }
-                return {"mappings": result}
+                # Every gesture that can be mapped, mapped or not, and why some never fire
+                reserved = self._action_executor.reserved_gestures()
+                gestures = [
+                    {"name": g.value, "reserved": reserved.get(g.value)}
+                    for g in MAPPABLE_GESTURES
+                ]
+                return {
+                    "mappings": result,
+                    "gestures": gestures,
+                    "key_backend": self._action_executor.key_backend,
+                }
             raise HTTPException(status_code=500, detail="Action executor not set")
 
         @app.post("/api/gestures/mapping")
@@ -548,9 +559,28 @@ class RestAPI:
                         status_code=400,
                         detail=f"Invalid gesture: {mapping.gesture}",
                     )
+                if mapping.action not in self._action_executor.mapper.get_all_actions():
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Unknown command: {mapping.action}",
+                    )
                 self._action_executor.mapper.set_mapping(gesture, mapping.action)
                 return {"status": "ok"}
             raise HTTPException(status_code=500, detail="Action executor not set")
+
+        @app.delete("/api/gestures/mapping/{gesture}")
+        async def delete_gesture_mapping(gesture: str):
+            """Unmap a gesture: it then triggers no command."""
+            if not self._action_executor:
+                raise HTTPException(status_code=500, detail="Action executor not set")
+            from .common.types import GestureType
+
+            try:
+                gesture_type = GestureType[gesture.upper()]
+            except KeyError:
+                raise HTTPException(status_code=400, detail=f"Invalid gesture: {gesture}")
+            self._action_executor.mapper.remove_mapping(gesture_type)
+            return {"status": "ok"}
 
         # ── Commands CRUD ────────────────────────────────────────────────────
 

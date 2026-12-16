@@ -102,7 +102,7 @@ In the **Commands** panel you can create three types of commands:
 
 | Type | What it does | Key fields |
 |------|-------------|-----------|
-| `keypress` | Presses a key via pyautogui | `key` (e.g. `play`, `volumeup`), `count` |
+| `keypress` | Presses a key via ydotool (needs `ydotoold`), else pyautogui | `key` (e.g. `play`, `volumeup`, `ctrl+shift+t`), `count` |
 | `shell` | Runs a shell command | `command` (e.g. `notify-send hi`) |
 | `webhook` | HTTP request | `url`, `method` (GET/POST/PUT), `body` JSON |
 

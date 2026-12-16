@@ -255,3 +255,80 @@ describe('screen selection', () => {
     expect(await screen.findByText("Unknown monitor target 'x'")).toBeTruthy()
   })
 })
+
+describe('gesture mappings', () => {
+  const COMMANDS = [
+    { name: 'volume_up', label: 'Volume Up', type: 'keypress', payload: { key: 'volumeup' }, cooldown_ms: 500 },
+    { name: 'mute', label: 'Mute', type: 'keypress', payload: { key: 'volumemute' }, cooldown_ms: 500 },
+  ]
+  let mappings: Record<string, { action: string; label: string }>
+
+  beforeEach(() => {
+    mappings = { thumbs_up: { action: 'volume_up', label: 'Volume Up' } }
+    handlers['GET /api/commands'] = () => ({ body: { commands: COMMANDS } })
+    handlers['GET /api/gestures/mapping'] = () => ({
+      body: {
+        mappings,
+        gestures: [
+          { name: 'thumbs_up', reserved: null },
+          { name: 'thumbs_down', reserved: null },
+          { name: 'fist', reserved: 'takes / releases pointer control' },
+        ],
+        key_backend: 'ydotool',
+      },
+    })
+  })
+
+  const select = (gesture: string) =>
+    screen.getByLabelText(`Command for ${gesture}`) as HTMLSelectElement
+
+  it('lists every gesture, mapped or not, and marks reserved ones', async () => {
+    render(<App />)
+    await waitFor(() => expect(select('thumbs_up').value).toBe('volume_up'))
+    expect(select('thumbs_down').value).toBe('')
+    expect(select('fist').value).toBe('')
+    expect(screen.getByText(/in use: takes \/ releases pointer control/)).toBeTruthy()
+  })
+
+  it('maps an unmapped gesture (the case that used to be impossible)', async () => {
+    handlers['POST /api/gestures/mapping'] = () => {
+      mappings.thumbs_down = { action: 'mute', label: 'Mute' }
+      return { body: { status: 'ok' } }
+    }
+    render(<App />)
+    await waitFor(() => expect(select('thumbs_down')).toBeTruthy())
+    fireEvent.change(select('thumbs_down'), { target: { value: 'mute' } })
+    await waitFor(() => expect(select('thumbs_down').value).toBe('mute'))
+    const post = calls.find(c => c.method === 'POST' && c.url === '/api/gestures/mapping')
+    expect(JSON.parse(post!.body!)).toEqual({ gesture: 'thumbs_down', action: 'mute' })
+  })
+
+  it('removes a mapping with "no action" and keeps the gesture listed', async () => {
+    handlers['DELETE /api/gestures/mapping/thumbs_up'] = () => {
+      delete mappings.thumbs_up
+      return { body: { status: 'ok' } }
+    }
+    render(<App />)
+    await waitFor(() => expect(select('thumbs_up').value).toBe('volume_up'))
+    fireEvent.change(select('thumbs_up'), { target: { value: '' } })
+    await waitFor(() => expect(select('thumbs_up').value).toBe(''))
+    expect(calls.some(c => c.method === 'DELETE' && c.url === '/api/gestures/mapping/thumbs_up')).toBe(true)
+  })
+
+  it('shows the server error when a mapping is rejected', async () => {
+    handlers['POST /api/gestures/mapping'] = () => ({ status: 400, body: { detail: 'Unknown command: mute' } })
+    render(<App />)
+    await waitFor(() => expect(select('thumbs_down')).toBeTruthy())
+    fireEvent.change(select('thumbs_down'), { target: { value: 'mute' } })
+    await waitFor(() => expect(screen.getByText('Unknown command: mute')).toBeTruthy())
+    expect(select('thumbs_down').value).toBe('')
+  })
+
+  it('warns when key presses cannot be sent', async () => {
+    handlers['GET /api/gestures/mapping'] = () => ({
+      body: { mappings: {}, gestures: [{ name: 'thumbs_up', reserved: null }], key_backend: null },
+    })
+    render(<App />)
+    await waitFor(() => expect(screen.getByText(/Key presses cannot be sent/)).toBeTruthy())
+  })
+})

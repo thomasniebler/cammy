@@ -241,8 +241,16 @@ curl http://localhost:50800/api/gestures/mapping
 # Update mapping
 curl -X POST http://localhost:50800/api/gestures/mapping \
   -H "Content-Type: application/json" \
-  -d '{"gesture": "pointing", "action": "volume_mute"}'
+  -d '{"gesture": "thumbs_down", "action": "volume_mute"}'
+
+# Remove a mapping (the gesture then triggers nothing)
+curl -X DELETE http://localhost:50800/api/gestures/mapping/thumbs_down
 ```
+
+The GET answer also lists every mappable gesture under `gestures`. A gesture with a
+`reserved` reason is used by the pointer (pointing, pinch, the engage/disengage and scroll
+gestures): a command mapped to it does not fire while mouse control is on. With the default
+settings only `thumbs_up` and `thumbs_down` are free.
 
 ## Webhook Actions
 

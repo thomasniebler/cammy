@@ -184,6 +184,18 @@ class PipelineResult:
         }
 
 
+# Gestures the classifier can produce, i.e. the ones a command can be mapped to
+MAPPABLE_GESTURES = (
+    GestureType.FIST,
+    GestureType.OPEN_PALM,
+    GestureType.THUMBS_UP,
+    GestureType.THUMBS_DOWN,
+    GestureType.PEACE,
+    GestureType.POINTING,
+    GestureType.OK_SIGN,
+)
+
+
 # Registry for gesture action mappings
 GESTURE_ACTION_MAPPING: Dict[GestureType, ActionType] = {
     GestureType.FIST: ActionType.MEDIA_PAUSE,
