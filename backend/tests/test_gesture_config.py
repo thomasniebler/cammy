@@ -167,6 +167,9 @@ def make_keyboard(which="/usr/bin/ydotool", socket_exists=True, returncode=0):
         mock.patch("os.path.exists", return_value=socket_exists),
         mock.patch("shutil.which", return_value=which),
         mock.patch("subprocess.run", side_effect=fake_run),
+        # The keyboard layout has its own tests (test_keyboard_layout.py)
+        mock.patch("cammy.common.keyboard_layout.detect_layout", return_value=("us", "", "test")),
+        mock.patch("cammy.common.keyboard_layout.load_keymap", return_value=None),
     ]
     return patches, ran
 

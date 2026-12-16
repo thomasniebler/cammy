@@ -36,6 +36,7 @@ from .common.types import (
     GESTURE_ACTION_MAPPING,
 )
 from .common.keys import key_events, parse_combo
+from .common.keyboard_layout import LayoutKeys
 from .common.commands import CommandDef, CommandsManager
 
 
@@ -282,10 +283,12 @@ class YdotoolKeyboard:
     Needs the ``ydotool`` binary and a running ``ydotoold`` (its socket).
     """
 
-    def __init__(self) -> None:
+    def __init__(self, keyboard_layout: str = "auto") -> None:
         import os
         import shutil
 
+        # ydotool presses physical keys: find the key for a character on the layout in use
+        self._layout = LayoutKeys(keyboard_layout)
         self._ydotool = shutil.which("ydotool")
         self._env = dict(os.environ)
         self.available = False
@@ -303,7 +306,7 @@ class YdotoolKeyboard:
         """
         import subprocess
 
-        args = key_events(parse_combo(key), count)
+        args = key_events(parse_combo(key, self._layout), count)
         r = subprocess.run(
             [self._ydotool, "key", *args], env=self._env, capture_output=True, timeout=2
         )
@@ -313,11 +316,15 @@ class YdotoolKeyboard:
 class KeyPressAction:
     """Execute keyboard press actions (ydotool if available, else pyautogui)."""
 
-    def __init__(self):
-        """Initialize key press action."""
+    def __init__(self, keyboard_layout: str = "auto"):
+        """Initialize key press action.
+
+        Args:
+            keyboard_layout: "auto" (detect) or a layout such as "de" / "de:nodeadkeys"
+        """
         self._pyautogui = None
         self._ydotool: Optional[YdotoolKeyboard] = None
-        keyboard = YdotoolKeyboard()
+        keyboard = YdotoolKeyboard(keyboard_layout)
         if keyboard.available:
             # Preferred: pyautogui may import under XWayland yet only reach X11 windows
             self._ydotool = keyboard
@@ -1203,6 +1210,7 @@ class ActionExecutor:
         press_lag_ms: float = 150.0,
         scroll_gesture: Optional[GestureType] = GestureType.PEACE,
         scroll_gain: float = 30.0,
+        keyboard_layout: str = "auto",
         pointer_mode: str = "absolute",
         pointer_monitor: str = "focused",
         pointer_gain_min: float = 0.6,
@@ -1222,6 +1230,7 @@ class ActionExecutor:
             press_lag_ms: A pinch presses the button where the cursor was this long ago
             scroll_gesture: Gesture that scrolls with vertical hand movement (None = off)
             scroll_gain: Wheel steps per camera-frame height of hand movement
+            keyboard_layout: "auto" or a layout such as "de" / "de:nodeadkeys" for key presses
                 (negative inverts the direction)
             pointer_mode: "absolute" or "relative" (see MouseControlAction)
             pointer_gain_min: Relative mode gain at rest
@@ -1231,7 +1240,7 @@ class ActionExecutor:
         self._mapper = mapper or ActionMapper()
         self._cooldown_ms = cooldown_ms
 
-        self._key_press = KeyPressAction()
+        self._key_press = KeyPressAction(keyboard_layout)
         self._webhook = WebhookAction()
         self._shell = ShellAction()
         self._mouse_control = MouseControlAction(
@@ -1834,6 +1843,7 @@ def create_action_executor(
     press_lag_ms: float = 150.0,
     scroll_gesture: Optional[GestureType] = GestureType.PEACE,
     scroll_gain: float = 30.0,
+    keyboard_layout: str = "auto",
     pointer_mode: str = "absolute",
     pointer_monitor: str = "focused",
     pointer_gain_min: float = 0.6,
@@ -1853,6 +1863,7 @@ def create_action_executor(
         press_lag_ms: Press the button where the cursor was this long ago
         scroll_gesture: Gesture that scrolls (None = off)
         scroll_gain: Wheel steps per frame height of hand movement
+        keyboard_layout: "auto" or a layout such as "de" for key presses
         pointer_mode: "absolute" or "relative"
         pointer_monitor: "focused", "all" or a monitor name (Hyprland)
         pointer_gain_min: Relative mode gain at rest
@@ -1873,6 +1884,7 @@ def create_action_executor(
         press_lag_ms=press_lag_ms,
         scroll_gesture=scroll_gesture,
         scroll_gain=scroll_gain,
+        keyboard_layout=keyboard_layout,
         pointer_mode=pointer_mode,
         pointer_monitor=pointer_monitor,
         pointer_gain_min=pointer_gain_min,

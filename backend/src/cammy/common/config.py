@@ -91,6 +91,9 @@ class ActionConfig:
     # Gesture that scrolls with vertical hand movement ("" = off, e.g. to keep
     # its mapped action) and its speed in wheel steps per camera-frame height
     # (negative inverts the direction).
+    # Keyboard layout for key presses through ydotool: "auto" (the layout in use:
+    # Hyprland, $XKB_DEFAULT_LAYOUT, localectl, then the locale) or e.g. "de", "de:nodeadkeys"
+    keyboard_layout: str = "auto"
     scroll_gesture: str = "peace"
     scroll_gain: float = 30.0
     # Overrides for the fingertip tracker (see FingerTracker; written by

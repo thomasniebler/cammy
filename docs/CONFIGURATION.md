@@ -252,6 +252,14 @@ The GET answer also lists every mappable gesture under `gestures`. A gesture wit
 gestures): a command mapped to it does not fire while mouse control is on. With the default
 settings only `thumbs_up` and `thumbs_down` are free.
 
+## Keyboard layout for key presses
+
+`action.keyboard_layout` (default `"auto"`) decides which physical key is
+pressed for a character such as `z` or `ä`. `"auto"` uses the layout in use
+(Hyprland, then `$XKB_DEFAULT_LAYOUT`, `localectl`, then the locale); set
+`"de"` or `"de:nodeadkeys"` (layout:variant) to fix it. Named keys such as
+`volumeup`, `f5` or `ctrl` do not depend on the layout.
+
 ## Webhook Actions
 
 Trigger HTTP endpoints with gestures:

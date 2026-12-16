@@ -259,6 +259,12 @@ on Wayland and X11) and falls back to `pyautogui`. Key names and `+` combination
 `SKIP`; the `action_executed` message then carries `"result": "skip"` so the UI can say the
 key was not sent. `ActionExecutor.key_backend` names the backend in use.
 
+Single characters in a key name follow the keyboard layout in use
+(`common/keyboard_layout.py`): `detect_layout()` asks Hyprland (`j/devices`), then
+`$XKB_DEFAULT_LAYOUT`, `localectl` and the locale; `load_keymap()` reads the layout through
+`xkbcli compile-keymap`; `LayoutKeys.codes_for()` returns the key code, with shift or AltGr when
+the character needs it. `action.keyboard_layout` overrides the detection.
+
 ## Reserved gestures
 
 `ActionExecutor.reserved_gestures()` lists the gestures the pointer takes before the
