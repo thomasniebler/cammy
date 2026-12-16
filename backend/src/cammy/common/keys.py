@@ -1,9 +1,10 @@
 """Key names -> Linux input key codes (for ydotool / uinput).
 
 The codes are those of linux/input-event-codes.h. They name physical keys of
-a US layout: on another layout a letter key types whatever that layout puts
-there (e.g. "z" and "y" are swapped on a German keyboard). Media, volume,
-function and navigation keys are the same everywhere.
+a US layout; which character a key types depends on the keyboard layout in
+use, so single characters ("z", "ä", "-") are looked up on that layout
+(``keyboard_layout.LayoutKeys``). Named keys (media, volume, function,
+navigation, modifiers) are the same everywhere.
 
 CODEMAP:
 - KEY_CODES: name -> code (names as pyautogui uses them, plus common aliases)
@@ -11,7 +12,9 @@ CODEMAP:
 - key_events(codes, count) -> ["29:1", "42:1", "20:1", "20:0", "42:0", "29:0"] (ydotool key args)
 """
 
-from typing import Dict, List
+from typing import Dict, List, Optional
+
+from .keyboard_layout import LayoutKeys
 
 KEY_CODES: Dict[str, int] = {
     "esc": 1, "escape": 1,
@@ -41,11 +44,16 @@ KEY_CODES: Dict[str, int] = {
 }
 
 
-def parse_combo(key: str) -> List[int]:
+def parse_combo(key: str, layout: Optional[LayoutKeys] = None) -> List[int]:
     """Key codes of a key or "+"-joined combination, in press order.
 
+    Args:
+        key: e.g. "volumeup", "z", "ctrl+shift+t"
+        layout: keyboard layout in use; single characters are then looked up on
+            it (may add shift or AltGr). Without it, the US positions are used.
+
     Raises:
-        ValueError: empty input or a key name that is not known.
+        ValueError: empty input, an unknown key name, or a character the layout cannot type.
     """
     text = (key or "").strip().lower()
     if not text:
@@ -54,6 +62,11 @@ def parse_combo(key: str) -> List[int]:
     parts = ["+"] if text == "+" else [p.strip() for p in text.split("+")]
     codes = []
     for part in parts:
+        if layout is not None and len(part) == 1:
+            found = layout.codes_for(part, KEY_CODES)
+            if found is not None:
+                codes.extend(found)
+                continue
         if part == "+":
             codes.extend([KEY_CODES["shift"], KEY_CODES["="]])
             continue

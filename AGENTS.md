@@ -47,6 +47,7 @@ Cammy is a real-time face detection/recognition and hand gesture recognition sys
 | `metrics.py` | Performance metrics |
 | `config.py` | Configuration management |
 | `types.py` | Shared types and enums |
+| `keyboard_layout.py` | Which key types which character on the layout in use (for ydotool) |
 | `diagnostics.py` | What is not working and how to fix it (`GET /api/status`, start-up log) |
 
 ## CODEMAP Files

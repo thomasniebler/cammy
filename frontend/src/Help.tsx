@@ -51,6 +51,13 @@ export default function Help() {
         per gesture in the Gesture Mappings card.
       </p>
       <p>
+        Characters such as <code>z</code> or <code>ä</code> follow your keyboard layout. This
+        needs <code>xkbcli</code> (libxkbcommon); without it only the Y/Z swap of QWERTZ layouts
+        is applied and other layouts get US key positions. The setting{' '}
+        <code>action.keyboard_layout</code> (for example <code>de</code>) overrides the detected
+        layout.
+      </p>
+      <p>
         Gestures the pointer uses are marked "in use" there. With the default settings only
         👍 thumbs up and 👎 thumbs down are free for commands.
       </p>

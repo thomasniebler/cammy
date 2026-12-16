@@ -78,9 +78,12 @@ and 👎 thumbs down are free for commands.** To free more:
 | 🖐 Open palm and ✊ fist | `action.require_engage` to `false`, or other `engage_gesture` / `disengage_gesture` |
 
 Key presses go through `ydotool` when `ydotoold` runs, otherwise through
-pyautogui (X11 only). Letter keys follow a US keyboard layout, so `z` and `y`
-are swapped on a German layout; media, volume, function and arrow keys are not
-affected. When a key could not be sent, the Last Action card says "Not sent".
+pyautogui (X11 only). Characters follow the keyboard layout in use: `z`, `ä` or
+`-` press whichever key types that character on your layout, adding Shift or
+AltGr when needed. The layout is taken from Hyprland, then `$XKB_DEFAULT_LAYOUT`,
+`localectl` and the locale; `action.keyboard_layout` (for example `"de"`)
+overrides it. This needs `xkbcli` (part of libxkbcommon); without it only the
+Y/Z swap of QWERTZ layouts is applied. When a key could not be sent, the Last Action card says "Not sent".
 
 ## The web page
 
