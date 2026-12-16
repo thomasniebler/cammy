@@ -61,6 +61,22 @@ export default function Help() {
         grab if you want to keep it.
       </p>
 
+      <h2>Body poses</h2>
+      <p>
+        Cammy also watches your upper body and draws it as an orange skeleton. A pose counts
+        after you hold it for half a second, with or without pointer control, and does nothing
+        until you choose a command for it under Gesture Mappings.
+      </p>
+      <Table
+        head={['Pose', 'How']}
+        rows={[
+          ['🙌 Both arms up', 'Both wrists above your head'],
+          ['🙋 Left / right arm up', 'One wrist above your head'],
+          ['🧍 T-pose', 'Both arms stretched out sideways at shoulder height'],
+          ['↙️ ↘️ Leaning left / right', 'Tilt your shoulders by 15° or more'],
+        ]}
+      />
+
       <h2>Commands</h2>
       <p>
         A command is a key press (for example <code>volumeup</code> or <code>ctrl+shift+t</code>),
@@ -76,7 +92,8 @@ export default function Help() {
       </p>
       <p>
         Gestures the pointer uses are marked "in use" there. With the default settings
-        👍 thumbs up, 👎 thumbs down and the motion gestures are free for commands.
+        👍 thumbs up, 👎 thumbs down, the motion gestures and the body poses are free for
+        commands.
       </p>
 
       <h2>Cards on the main page</h2>

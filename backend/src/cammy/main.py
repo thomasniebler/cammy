@@ -26,6 +26,7 @@ from .face_pipeline import FacePipeline, create_face_pipeline
 from .face_process import FaceProcess
 from .screen_feedback import ScreenFeedback
 from .hand_pipeline import HandPipeline, create_hand_pipeline
+from .pose_pipeline import PosePipeline, create_pose_pipeline
 from .action_executor import ActionExecutor, create_action_executor
 from .server import CammyServer, create_server
 
@@ -59,6 +60,7 @@ class CammyApp:
         self._face_pipeline: Optional[Any] = None  # FacePipeline or FaceProcess
         self._feedback: Optional[ScreenFeedback] = None
         self._hand_pipeline: Optional[HandPipeline] = None
+        self._pose_pipeline: Optional[PosePipeline] = None
         self._action_executor: Optional[ActionExecutor] = None
         self._server: Optional[CammyServer] = None
         self._commands_manager: Optional[CommandsManager] = None
@@ -142,6 +144,15 @@ class CammyApp:
             swipe_min_distance=self._config.detection.swipe_min_distance,
         )
 
+        # Body poses are optional: no pipeline (and no thread) when switched off
+        self._pose_pipeline = None
+        if self._config.detection.pose_enabled:
+            self._pose_pipeline = create_pose_pipeline(
+                metrics=self._metrics,
+                min_confidence=self._config.detection.min_detection_confidence,
+                hold_s=self._config.detection.pose_hold_ms / 1000.0,
+            )
+
         self._action_executor = create_action_executor(
             cooldown_ms=self._config.action.cooldown_ms,
             pointer_margin=self._config.action.pointer_margin,
@@ -175,6 +186,7 @@ class CammyApp:
             commands_manager=self._commands_manager,
             metrics=self._metrics,
             hand_pipeline=self._hand_pipeline,
+            pose_pipeline=self._pose_pipeline,
         )
 
         # On-screen feedback (HUD); off without Wayland/GTK, or when configured off
@@ -219,7 +231,55 @@ class CammyApp:
         hand_thread.start()
         self._threads.append(hand_thread)
 
+        if self._pose_pipeline is not None and self._pose_pipeline.problem is None:
+            pose_thread = threading.Thread(
+                target=self._pose_processing_loop,
+                daemon=True,
+                name="PoseProcessor",
+            )
+            pose_thread.start()
+            self._threads.append(pose_thread)
+
         logger.info(f"Started {len(self._threads)} processing threads")
+
+    def _pose_processing_loop(self) -> None:
+        """Process frames for body pose detection, at its own capped rate."""
+        logger.info("Pose processing thread started")
+        last_timestamp = 0.0
+        pose_fps = self._config.performance.pose_fps
+        min_interval = 1.0 / pose_fps if pose_fps > 0 else 0.0
+
+        while self._running:
+            if not self._camera or not self._camera.is_running():
+                time.sleep(0.1)
+                continue
+
+            frame = self._camera.get_fresh_frame(last_timestamp, timeout=1.0)
+            if frame is None:
+                continue
+            last_timestamp = frame.timestamp
+            started = time.perf_counter()
+
+            try:
+                pose = self._pose_pipeline.process(frame.frame)
+            except Exception as e:
+                logger.warning(f"Pose detection failed: {e}")
+                time.sleep(1.0)
+                continue
+            self._metrics.record_rate("pose")
+
+            # A pose that was just held long enough runs its command once
+            if pose is not None and pose.started is not None:
+                if self._action_executor and self._config.action.enabled:
+                    self._action_executor.trigger(pose.started)
+
+            if self._server and self._server.is_running:
+                self._server.broadcast_pose(pose)
+
+            # Leave the CPU to hand tracking between passes
+            spare = min_interval - (time.perf_counter() - started)
+            if spare > 0:
+                time.sleep(spare)
 
     def _face_processing_loop(self) -> None:
         """Process frames for face detection."""
@@ -342,6 +402,8 @@ class CammyApp:
 
         if self._hand_pipeline:
             self._hand_pipeline.close()
+        if self._pose_pipeline:
+            self._pose_pipeline.close()
 
         if self._recorder:
             self._recorder.close()

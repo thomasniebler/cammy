@@ -63,7 +63,7 @@ src/cammy/action_executor.py
      └─ other gestures ──▶ ActionMapper.get_action()
                                │
                                ▼ (check cooldown)
-                          ActionExecutor._check_cooldown()
+                          ActionExecutor._take_cooldown()
                                │
                                ▼ (execute)
                           KeyPressAction / WebhookAction / ShellAction
@@ -270,6 +270,9 @@ the character needs it. `action.keyboard_layout` overrides the detection.
 `execute()` dispatches `DetectedHand.motion` (swipe, grab) through the same mapping, cooldown and
 notification as a hand shape (`_dispatch_mapped`), before the hand's shape is looked at. With an
 engage gate they only count while engaged (`_motion_allowed`).
+
+`ActionExecutor.trigger(gesture)` runs the command mapped to an event that is not tied to a hand
+(a body pose from `pose_pipeline.py`): same mapping, cooldown and notification, no engage gate.
 
 ## Reserved gestures
 

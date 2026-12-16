@@ -36,6 +36,7 @@ def find_problems(
     pointer_backend: Optional[str],
     pointer_can_click: bool,
     websocket_available: bool,
+    pose_problem: Optional[Tuple[str, str]] = None,
 ) -> List[Problem]:
     """Problems for the given state, most important first.
 
@@ -47,6 +48,8 @@ def find_problems(
         pointer_backend: "hyprland", "pyautogui" or None
         pointer_can_click: False when the pointer can move but not click
         websocket_available: False when live updates cannot be sent
+        pose_problem: (what is wrong, how to fix it) when body pose detection is
+            switched on but off
     """
     problems: List[Problem] = []
 
@@ -70,6 +73,11 @@ def find_problems(
                 hand_problem[1],
                 "error",
             )
+        )
+
+    if pose_problem:
+        problems.append(
+            Problem("pose_detection", f"Body pose detection is off: {pose_problem[0]}", pose_problem[1])
         )
 
     if not websocket_available:

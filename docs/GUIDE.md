@@ -21,6 +21,8 @@ the [quickstart](QUICKSTART.md); every setting is listed in the
 | On-screen indicator of the pointer state | Hyprland/Wayland only |
 | Kill switch from a hotkey or status bar (`cammy-ctl`) | Works |
 | Motion gestures: swipe in four directions, grab | Works; not yet tried on real hands, thresholds may need tuning |
+| Body poses: both arms up, one arm up, T-pose, leaning | Works; checked on one photo, not on live video |
+| Body movements (as opposed to held poses) | Not built yet |
 | Two cameras, depth, virtual keyboard | Not built yet |
 
 ## Using the pointer
@@ -78,6 +80,34 @@ Things to know:
   or choose another `action.disengage_gesture`.
 - `detection.motion_gestures = false` switches them off.
 
+## Body poses
+
+Cammy also watches your upper body and draws it as an orange skeleton in the
+camera picture. A pose counts after you hold it for half a second. Poses do
+nothing until you choose a command for them in the **Gesture Mappings** card.
+
+| Pose | How |
+|---|---|
+| 🙌 Both arms up | Both wrists above your head |
+| 🙋 Left arm up / right arm up | One wrist above your head |
+| 🧍 T-pose | Both arms stretched out sideways at shoulder height |
+| ↙️ ↘️ Leaning left / right | Shoulders tilted by 15° or more |
+
+Things to know:
+
+- **Left and right are your own**, not the picture's.
+- **Poses work without pointer control.** Unlike hand gestures they do not need
+  the open palm first; nothing is mapped to them by default.
+- **A pose runs its command once**, when it starts to count. Leave the pose and
+  take it again to run it again.
+- **Your shoulders must be visible.** A wrist or elbow outside the picture
+  does not count, so the T-pose needs some distance to the camera.
+- **One person.** With several people in view, MediaPipe picks one.
+- **Cost:** about 20 ms of CPU per frame at 10 frames per second. On the
+  4-core test machine hand tracking went from 26 to 25 frames per second.
+  `detection.pose_enabled = false` switches it off; `performance.pose_fps`
+  sets the rate and `detection.pose_hold_ms` the hold time.
+
 ## Running commands with gestures
 
 A command is one of three things:
@@ -93,10 +123,11 @@ Create commands in the **Commands** card, then pick one per gesture in the
 a cooldown, the shortest time between two runs.
 
 Cammy recognises seven hand shapes (fist, open palm, thumbs up, thumbs down,
-peace, pointing and pinch) and five [motion gestures](#motion-gestures). The
+peace, pointing and pinch), five [motion gestures](#motion-gestures) and six
+[body poses](#body-poses). The
 pointer uses five of the shapes, and those are marked "in use" in the mappings
-list. **With the default settings 👍 thumbs up, 👎 thumbs down and the motion
-gestures are free for commands.** To free more:
+list. **With the default settings 👍 thumbs up, 👎 thumbs down, the motion
+gestures and the body poses are free for commands.** To free more:
 
 | To free | Change |
 |---|---|
@@ -117,7 +148,7 @@ Open http://localhost:5173 while the backend and the frontend are running.
 
 | Card | What it is for |
 |---|---|
-| Camera picture | Live picture with detected hands, faces and the pointer track |
+| Camera picture | Live picture with detected hands, faces, the body skeleton and the pointer track |
 | Not working | Appears only when something is missing; says what and how to fix it |
 | Camera / Screen | Which camera to use and which monitor the pointer covers |
 | Teach gestures | Record your own examples when a gesture is recognised badly |
@@ -125,7 +156,7 @@ Open http://localhost:5173 while the backend and the frontend are running.
 | Commands | Create, edit and delete commands |
 | Gesture Mappings | Choose the command for each gesture |
 | Identities | Name the faces Cammy should recognise |
-| Metrics | Frame rates and the time from camera frame to reaction |
+| Metrics | Frame rates, the current body pose and the time from camera frame to reaction |
 | Disable Actions | Switches all gesture control off |
 
 The **Help** tab has a short version of this guide.
@@ -177,6 +208,7 @@ lines are in the backend log at start-up. The usual causes:
 | "Camera N delivers no picture." | Wrong camera, or another program uses it | Choose another camera in the list; close video calls |
 | "Hand detection is off: the model file … is missing." | The MediaPipe model was not downloaded | `task download-models` |
 | "Hand detection is off: the 'mediapipe' package is not installed." | Backend installed without the `hand` extra | `task install-backend` |
+| "Body pose detection is off: the model file … is missing." | The pose model was not downloaded | `task download-models` |
 | "The pointer moves but cannot click or scroll." | `ydotoold` is not running | Start `ydotoold` |
 | "Key presses cannot be sent" | Neither `ydotoold` nor pyautogui | Start `ydotoold` |
 | A gesture does nothing | It is "in use" by the pointer, or actions are disabled | See [Running commands](#running-commands-with-gestures); `cammy-ctl status` |
@@ -212,6 +244,7 @@ video shows your face and room and is only written when you ask for it.
 
 ```
 Webcam ─▶ camera_capture ─┬─▶ hand_pipeline ─▶ action_executor ─▶ pointer, keys, commands
+                          ├─▶ pose_pipeline ──▶ action_executor (held poses)
                           └─▶ face_process (own process) ─▶ labels
                                    │
               server (REST on 50800, WebSocket on 50765) ◀─▶ web page (5173)

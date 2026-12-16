@@ -258,6 +258,13 @@ settings only `thumbs_up` and `thumbs_down` are free.
 `detection.swipe_min_distance` (default `0.2`) is how far a swipe has to
 travel, as a share of the picture. See the [guide](GUIDE.md#motion-gestures).
 
+## Body poses
+
+`detection.pose_enabled` (default `true`) switches body pose detection on.
+`detection.pose_hold_ms` (default `500`) is how long a pose has to be held,
+`performance.pose_fps` (default `10`) how often the body is looked at. See the
+[guide](GUIDE.md#body-poses).
+
 ## Keyboard layout for key presses
 
 `action.keyboard_layout` (default `"auto"`) decides which physical key is

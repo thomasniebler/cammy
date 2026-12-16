@@ -1426,6 +1426,20 @@ class ActionExecutor:
         self._emit_pointer_debug(pointer_active)
         return executed
 
+    def trigger(self, gesture: GestureType) -> List[Action]:
+        """Run the command mapped to an event that is not tied to a hand (a body pose).
+
+        Unlike hand gestures this does not need pointer control: nothing is
+        mapped to a pose by default, and a pose has to be held before it counts.
+
+        Returns:
+            The executed actions (empty when disabled, unmapped or on cooldown).
+        """
+        executed: List[Action] = []
+        if self._enabled:
+            self._dispatch_mapped(gesture, executed)
+        return executed
+
     @property
     def _motion_allowed(self) -> bool:
         """Motion gestures count: always without an engage gate, else only while engaged."""
@@ -1438,13 +1452,13 @@ class ActionExecutor:
             return
 
         action_name = action_config.action_name
-        if not self._check_cooldown(action_name, action_config.cooldown_ms):
+        # Hands and body poses come from different threads: take the cooldown
+        # before running, so two of them cannot both pass the check. It is
+        # taken whatever the result, which also prevents rapid retries.
+        if not self._take_cooldown(action_name, action_config.cooldown_ms):
             return
 
         result = self._execute_action(action_config)
-
-        # Update cooldown regardless to prevent rapid retries
-        self._update_cooldown(action_name)
 
         if result != ActionResult.FAILURE:
             action = Action(
@@ -1493,17 +1507,14 @@ class ActionExecutor:
         except Exception as e:
             logger.warning(f"action_executed callback failed: {e}")
 
-    def _check_cooldown(self, action_name: str, cooldown_ms: int) -> bool:
-        """Check if action is off cooldown."""
+    def _take_cooldown(self, action_name: str, cooldown_ms: int) -> bool:
+        """Start the action's cooldown if it is off cooldown; False if it is still on."""
         with self._lock:
-            last_time = self._last_action_time.get(action_name, 0)
-            elapsed = (time.time() * 1000) - last_time
-            return elapsed >= cooldown_ms
-
-    def _update_cooldown(self, action_name: str) -> None:
-        """Update last action time."""
-        with self._lock:
-            self._last_action_time[action_name] = time.time() * 1000
+            now_ms = time.time() * 1000
+            if now_ms - self._last_action_time.get(action_name, 0) < cooldown_ms:
+                return False
+            self._last_action_time[action_name] = now_ms
+            return True
 
     def _execute_action(self, config: ActionConfig) -> ActionResult:
         """Execute a single action, routing by command_type."""

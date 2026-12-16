@@ -8,6 +8,7 @@ Gestures trigger fully customisable commands — keypress, shell scripts, or web
 ## What it does
 
 - **Mouse pointer by hand**: the index finger moves the pointer, a pinch clicks and drags, the peace gesture scrolls
+- **Motion gestures and body poses**: swipes, grab, arms up, T-pose, leaning, each mappable to a command
 - **Commands on gestures**: key presses, shell commands or web requests, assigned per gesture in the web UI
 - **Teachable gestures**: record your own examples when a gesture is recognised badly
 - **Face labels** (optional): enrolled faces are named in the camera picture
@@ -90,6 +91,7 @@ Backend (Python)
   ├── camera_capture.py   Webcam frames (OpenCV)
   ├── face_pipeline.py    Face detection + recognition (MediaPipe + DeepFace)
   ├── hand_pipeline.py    Hand gesture classification (MediaPipe Tasks API)
+  ├── pose_pipeline.py    Body pose detection (MediaPipe Tasks API)
   ├── action_executor.py  Pointer control and command dispatch (keypress / shell / webhook)
   ├── server.py           FastAPI REST + WebSocket server
   └── common/

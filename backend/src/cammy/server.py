@@ -24,7 +24,7 @@ import uuid
 
 from .common.logging import setup_logger
 from .common.types import is_valid_identity_name, PipelineResult, DetectedFace, DetectedHand, Action
-from .common.types import MAPPABLE_GESTURES
+from .common.types import MAPPABLE_GESTURES, DetectedPose
 from .common.commands import CommandDef, CommandsManager
 from .common.diagnostics import Problem, find_problems, problems_to_dict
 
@@ -274,6 +274,13 @@ class WebSocketServer:
         }
         self.broadcast(data)
 
+    def broadcast_pose(self, pose: Optional[DetectedPose]) -> None:
+        """Broadcast the body pose (None = nobody is seen)."""
+        data: Dict[str, Any] = {"type": "pose", "timestamp": time.time(), "pose": None}
+        if pose is not None:
+            data.update(pose.to_dict())
+        self.broadcast(data)
+
     def get_client_count(self) -> int:
         """Get number of connected clients."""
         with self._lock:
@@ -316,6 +323,7 @@ class RestAPI:
         self._commands_manager: Optional[CommandsManager] = None
         self._metrics = None
         self._hand_pipeline = None
+        self._pose_pipeline = None
 
     def set_dependencies(
         self,
@@ -327,10 +335,12 @@ class RestAPI:
         commands_manager: Optional[CommandsManager] = None,
         metrics=None,
         hand_pipeline=None,
+        pose_pipeline=None,
     ) -> None:
         """Set dependencies for API endpoints."""
         self._metrics = metrics
         self._hand_pipeline = hand_pipeline
+        self._pose_pipeline = pose_pipeline
         self._config_manager = config_manager
         self._identity_store = identity_store
         self._face_pipeline = face_pipeline
@@ -347,6 +357,7 @@ class RestAPI:
             camera_index=camera.device_index if camera else None,
             frame_age_s=time.time() - frame.timestamp if frame is not None else None,
             hand_problem=getattr(self._hand_pipeline, "problem", None),
+            pose_problem=getattr(self._pose_pipeline, "problem", None),
             key_backend=executor.key_backend if executor else None,
             pointer_backend=executor.pointer_backend if executor else None,
             pointer_can_click=executor.pointer_can_click if executor else False,
@@ -793,6 +804,7 @@ class CammyServer:
         commands_manager: Optional[CommandsManager] = None,
         metrics=None,
         hand_pipeline=None,
+        pose_pipeline=None,
     ) -> None:
         """Set dependencies for servers."""
         self._rest_api.set_dependencies(
@@ -804,6 +816,7 @@ class CammyServer:
             commands_manager=commands_manager,
             metrics=metrics,
             hand_pipeline=hand_pipeline,
+            pose_pipeline=pose_pipeline,
         )
         # Wire action_executed callback so the executor broadcasts over WS
         if action_executor is not None:
@@ -828,6 +841,10 @@ class CammyServer:
     def broadcast_gestures(self, hands: List[DetectedHand]) -> None:
         """Broadcast hand gestures."""
         self._ws_server.broadcast_gestures(hands)
+
+    def broadcast_pose(self, pose: Optional[DetectedPose]) -> None:
+        """Broadcast the body pose."""
+        self._ws_server.broadcast_pose(pose)
 
     async def _start_ws_async(self):
         """Start WebSocket server asynchronously."""

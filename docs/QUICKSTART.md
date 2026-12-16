@@ -56,7 +56,8 @@ Open http://localhost:5173. You should see the camera picture. If not, a
 2. In the **Gesture Mappings** card choose that command for 👍 thumbs up.
 3. Show a thumbs up. The **Last Action** card shows the command and its cooldown.
 
-Thumbs up, thumbs down and the motion gestures (swipes, grab) are free by default; the
+Thumbs up, thumbs down, the motion gestures (swipes, grab) and the body poses are free by
+default; the
 [guide](GUIDE.md#running-commands-with-gestures) explains why and how to change it.
 
 ## Troubleshooting

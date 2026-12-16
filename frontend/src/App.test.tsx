@@ -380,3 +380,22 @@ describe('help tab', () => {
     expect(screen.getByText('Take control of the pointer')).toBeTruthy()
   })
 })
+
+describe('gesture kinds in the mapping list', () => {
+  it('lists motion gestures and body poses the backend reports', async () => {
+    handlers['GET /api/gestures/mapping'] = () => ({
+      body: {
+        mappings: [],
+        gestures: [
+          { name: 'thumbs_up', reserved: null },
+          { name: 'swipe_left', reserved: null },
+          { name: 'arms_up', reserved: null },
+        ],
+        key_backend: 'ydotool',
+      },
+    })
+    render(<App />)
+    expect(await screen.findByLabelText('Command for swipe_left')).toBeTruthy()
+    expect(screen.getByLabelText('Command for arms_up')).toBeTruthy()
+  })
+})
