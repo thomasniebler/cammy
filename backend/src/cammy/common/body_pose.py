@@ -120,7 +120,7 @@ class PoseHold:
         Returns:
             The pose on the frame it has been held long enough, else None.
         """
-        if pose is not None and pose == self._candidate:
+        if pose is not None and pose == self._candidate and now - self._last_seen <= self._gap_s:
             self._last_seen = now
             if self.current != pose and now - self._since >= self._hold_s:
                 self.current = pose

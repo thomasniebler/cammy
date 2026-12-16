@@ -63,7 +63,7 @@ src/cammy/action_executor.py
      └─ other gestures ──▶ ActionMapper.get_action()
                                │
                                ▼ (check cooldown)
-                          ActionExecutor._check_cooldown()
+                          ActionExecutor._take_cooldown()
                                │
                                ▼ (execute)
                           KeyPressAction / WebhookAction / ShellAction

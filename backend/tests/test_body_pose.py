@@ -108,6 +108,13 @@ class TestPoseHold(unittest.TestCase):
         out = self._feed(hold, [G.ARMS_UP] * 8 + [None] * 5 + [G.ARMS_UP] * 8)
         self.assertEqual([o for o in out if o], [G.ARMS_UP, G.ARMS_UP])
 
+    def test_pose_seen_again_after_a_long_break_starts_a_new_hold(self):
+        hold = PoseHold(hold_s=0.5, gap_s=0.25)
+        hold.update(G.ARMS_UP, 0.0)
+        hold.update(None, 0.1)
+        out = [hold.update(G.ARMS_UP, 10.0 + i * 0.125) for i in range(6)]  # e.g. the camera stalled
+        self.assertEqual(out, [None, None, None, None, G.ARMS_UP, None])
+
     def test_changing_pose_starts_a_new_hold(self):
         hold = PoseHold(hold_s=0.3)
         out = self._feed(hold, [G.LEFT_ARM_UP] * 2 + [G.ARMS_UP] * 6)
@@ -190,6 +197,25 @@ class TestTrigger(unittest.TestCase):
         executor.disable()
         self.assertEqual(executor.trigger(G.ARMS_UP), [])
         self.assertEqual(ran, [])
+
+    def test_two_threads_at_once_run_the_command_once(self):
+        import threading
+        import time
+
+        executor, ran = self._executor()
+
+        def slow(config):
+            time.sleep(0.05)
+            ran.append(config.action_name)
+            return ActionResult.SUCCESS
+
+        executor._execute_action = slow
+        threads = [threading.Thread(target=executor.trigger, args=(G.ARMS_UP,)) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(ran, ["volume_mute"])
 
     def test_cooldown_applies(self):
         executor, ran = self._executor()
