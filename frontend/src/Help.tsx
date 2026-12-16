@@ -80,8 +80,8 @@ export default function Help() {
       <h2>Commands</h2>
       <p>
         A command is a key press (for example <code>volumeup</code> or <code>ctrl+shift+t</code>),
-        a shell command or a web request. Create commands in the Commands card, then choose one
-        per gesture in the Gesture Mappings card.
+        a shell command or a web request. There are no commands to begin with: create them in
+        the Commands card, then choose one per gesture in the Gesture Mappings card.
       </p>
       <p>
         Characters such as <code>z</code> or <code>ä</code> follow your keyboard layout. This

@@ -53,14 +53,8 @@ class TestActionMapper(unittest.TestCase):
         mapper = ActionMapper()
         self.assertIsNotNone(mapper)
 
-    def test_default_mapping(self):
-        """Test default mapping contains expected gestures."""
-        mapper = ActionMapper()
-
-        mappings = mapper.get_all_mappings()
-
-        self.assertIn(GestureType.FIST, mappings)
-        self.assertIn(GestureType.OPEN_PALM, mappings)
+    def test_nothing_is_mapped_by_default(self):
+        self.assertEqual(ActionMapper().get_all_mappings(), {})
 
     def test_set_mapping(self):
         """Test setting custom mapping."""
@@ -72,7 +66,7 @@ class TestActionMapper(unittest.TestCase):
 
     def test_get_action(self):
         """Test getting action config."""
-        mapper = ActionMapper()
+        mapper = ActionMapper(mapping={GestureType.FIST: "media_pause"})
 
         config = mapper.get_action(GestureType.FIST)
 

@@ -93,14 +93,6 @@ class ActionConfig:
 class ActionMapper:
     """Maps gestures to actions based on configuration."""
 
-    DEFAULT_MAPPING: Dict[GestureType, str] = {
-        GestureType.FIST: "media_pause",
-        GestureType.OPEN_PALM: "media_play",
-        GestureType.THUMBS_UP: "volume_up",
-        GestureType.THUMBS_DOWN: "volume_down",
-        GestureType.PEACE: "media_next",
-    }
-
     def __init__(
         self,
         mapping: Optional[Dict[GestureType, str]] = None,
@@ -118,7 +110,7 @@ class ActionMapper:
             self._mapping: Optional[Dict[GestureType, str]] = None
             self._action_configs: Optional[Dict[str, ActionConfig]] = None
         else:
-            self._mapping = mapping or dict(self.DEFAULT_MAPPING)
+            self._mapping = dict(mapping or {})  # nothing is mapped by default
             self._action_configs = {}
             self._load_default_configs()
 

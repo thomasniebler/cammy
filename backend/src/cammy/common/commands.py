@@ -17,7 +17,10 @@ logger = setup_logger(__name__)
 
 DEFAULT_COMMANDS_FILE = Path.home() / ".config" / "cammy" / "commands.json"
 
-DEFAULT_COMMANDS: Dict[str, Dict[str, Any]] = {
+# Cammy used to start with these commands and mappings. A new installation now
+# starts empty; they are only kept to clear them out of an older commands.json
+# once (see CommandsManager._remove_former_defaults).
+FORMER_DEFAULT_COMMANDS: Dict[str, Dict[str, Any]] = {
     "media_play":  {"label": "Play",         "type": "keypress", "payload": {"key": "play"},                    "cooldown_ms": 1000},
     "media_pause": {"label": "Pause",        "type": "keypress", "payload": {"key": "play"},                    "cooldown_ms": 1000},
     "media_next":  {"label": "Next Track",   "type": "keypress", "payload": {"key": "nexttrack"},               "cooldown_ms": 1000},
@@ -27,7 +30,7 @@ DEFAULT_COMMANDS: Dict[str, Dict[str, Any]] = {
     "volume_mute": {"label": "Mute",         "type": "keypress", "payload": {"key": "volumemute"},              "cooldown_ms": 1000},
 }
 
-DEFAULT_GESTURE_MAPPINGS: Dict[str, str] = {
+FORMER_DEFAULT_GESTURE_MAPPINGS: Dict[str, str] = {
     "fist":        "media_pause",
     "open_palm":   "media_play",
     "thumbs_up":   "volume_up",
@@ -69,30 +72,51 @@ class CommandsManager:
     # ------------------------------------------------------------------ load/save
 
     def _load(self) -> None:
-        if self._file.exists():
-            try:
-                with open(self._file) as f:
-                    data = json.load(f)
-                self._commands = {
-                    k: CommandDef(name=k, **{kk: vv for kk, vv in v.items() if kk != "name"})
-                    for k, v in data.get("commands", {}).items()
-                }
-                # Defaults only fill in a section the file does not have at all:
-                # a command or mapping the user deleted must stay deleted.
-                if "commands" not in data:
-                    self._commands = {
-                        name: CommandDef(name=name, **cmd) for name, cmd in DEFAULT_COMMANDS.items()
-                    }
-                self._gesture_mappings = data.get("gesture_mappings", dict(DEFAULT_GESTURE_MAPPINGS))
-                logger.info(f"Commands loaded from {self._file}")
-                return
-            except Exception as e:
-                logger.warning(f"Failed to load commands: {e}, using defaults")
+        if not self._file.exists():
+            self._save()  # start empty: the user defines their own commands
+            return
+        try:
+            with open(self._file) as f:
+                data = json.load(f)
+            self._commands = {
+                k: CommandDef(name=k, **{kk: vv for kk, vv in v.items() if kk != "name"})
+                for k, v in data.get("commands", {}).items()
+            }
+            self._gesture_mappings = dict(data.get("gesture_mappings", {}))
+            logger.info(f"Commands loaded from {self._file}")
+        except Exception as e:
+            logger.warning(f"Failed to load commands: {e}, starting without commands")
+            self._commands, self._gesture_mappings = {}, {}
+            return
+        if not data.get("former_defaults_removed"):
+            self._remove_former_defaults()
+            self._save()
 
-        self._commands = {k: CommandDef(name=name, **cmd) for k, (name, cmd) in
-                         zip(DEFAULT_COMMANDS.keys(), [(k, v) for k, v in DEFAULT_COMMANDS.items()])}
-        self._gesture_mappings = dict(DEFAULT_GESTURE_MAPPINGS)
-        self._save()
+    def _remove_former_defaults(self) -> None:
+        """Clear the commands and mappings Cammy used to start with (once per file).
+
+        A mapping goes if it is exactly a former default. A command goes if it is
+        unchanged and no remaining mapping uses it; anything the user changed,
+        added or mapped themselves stays.
+        """
+        mappings = [g for g, name in self._gesture_mappings.items()
+                    if FORMER_DEFAULT_GESTURE_MAPPINGS.get(g) == name]
+        for gesture in mappings:
+            del self._gesture_mappings[gesture]
+        in_use = set(self._gesture_mappings.values())
+        commands = [
+            name for name, cmd in self._commands.items()
+            if name not in in_use
+            and name in FORMER_DEFAULT_COMMANDS
+            and {k: v for k, v in cmd.to_dict().items() if k != "name"} == FORMER_DEFAULT_COMMANDS[name]
+        ]
+        for name in commands:
+            del self._commands[name]
+        if mappings or commands:
+            logger.info(
+                f"Removed the former default commands {commands} and mappings {mappings} "
+                f"from {self._file}"
+            )
 
     def _save(self) -> None:
         try:
@@ -103,6 +127,7 @@ class CommandsManager:
                     for k, v in self._commands.items()
                 },
                 "gesture_mappings": self._gesture_mappings,
+                "former_defaults_removed": True,
             }
             with open(self._file, "w") as f:
                 json.dump(data, f, indent=2)

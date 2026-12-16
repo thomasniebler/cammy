@@ -18,7 +18,12 @@ from cammy.action_executor import (
     KeyPressAction,
     YdotoolKeyboard,
 )
-from cammy.common.commands import CommandsManager
+from cammy.common.commands import (
+    FORMER_DEFAULT_COMMANDS,
+    FORMER_DEFAULT_GESTURE_MAPPINGS,
+    CommandDef,
+    CommandsManager,
+)
 from cammy.common.engage import EngageGate
 from cammy.common.hand_tracker import HandTracker, palm_center
 from cammy.common.keys import key_events, parse_combo
@@ -238,7 +243,9 @@ class TestKeyPressFallback(unittest.TestCase):
         self.assertEqual(action.execute({"key": "play"}), ActionResult.SKIP)
 
     def test_skipped_action_is_announced_as_skip(self):
-        executor = ActionExecutor(mouse_control_enabled=False)
+        executor = ActionExecutor(
+            mapper=ActionMapper(mapping={GestureType.THUMBS_UP: "volume_up"}), mouse_control_enabled=False
+        )
         executor._key_press._ydotool = executor._key_press._pyautogui = None
         sent = []
         executor.set_on_action_executed(sent.append)
@@ -250,23 +257,94 @@ class TestKeyPressFallback(unittest.TestCase):
         self.assertEqual(fired[0]["result"], "skip")
 
 
+MUTE = CommandDef(name="mute", label="Mute", type="keypress", payload={"key": "volumemute"})
+
+
+def former_defaults_file(path, commands=None, mappings=None):
+    """A commands.json as Cammy wrote it when it still started with defaults."""
+    data = {
+        "commands": dict(FORMER_DEFAULT_COMMANDS if commands is None else commands),
+        "gesture_mappings": dict(FORMER_DEFAULT_GESTURE_MAPPINGS if mappings is None else mappings),
+    }
+    path.write_text(json.dumps(data))
+
+
 class TestCommandsPersistence(unittest.TestCase):
     def setUp(self):
         self.file = Path(tempfile.mkdtemp()) / "commands.json"
 
-    def test_removed_mapping_stays_removed_after_restart(self):
-        CommandsManager(self.file).remove_gesture_mapping("fist")
-        self.assertNotIn("fist", CommandsManager(self.file).get_gesture_mappings())
+    def test_starts_without_commands_and_mappings(self):
+        manager = CommandsManager(self.file)
+        self.assertEqual(manager.get_commands(), {})
+        self.assertEqual(manager.get_gesture_mappings(), {})
 
-    def test_deleted_default_command_stays_deleted_after_restart(self):
-        CommandsManager(self.file).delete_command("media_prev")
-        self.assertNotIn("media_prev", CommandsManager(self.file).get_commands())
-
-    def test_file_without_sections_still_gets_defaults(self):
+    def test_file_without_sections_gets_no_defaults(self):
         self.file.write_text(json.dumps({}))
         manager = CommandsManager(self.file)
-        self.assertIn("media_play", manager.get_commands())
-        self.assertIn("thumbs_up", manager.get_gesture_mappings())
+        self.assertEqual(manager.get_commands(), {})
+        self.assertEqual(manager.get_gesture_mappings(), {})
+
+    def test_own_command_and_mapping_survive_a_restart(self):
+        manager = CommandsManager(self.file)
+        manager.upsert_command(MUTE)
+        manager.set_gesture_mapping("peace", "mute")
+        again = CommandsManager(self.file)
+        self.assertEqual(list(again.get_commands()), ["mute"])
+        self.assertEqual(again.get_gesture_mappings(), {"peace": "mute"})
+
+    def test_removed_mapping_stays_removed_after_restart(self):
+        manager = CommandsManager(self.file)
+        manager.upsert_command(MUTE)
+        manager.set_gesture_mapping("peace", "mute")
+        manager.remove_gesture_mapping("peace")
+        self.assertNotIn("peace", CommandsManager(self.file).get_gesture_mappings())
+
+
+class TestFormerDefaultsCleanup(unittest.TestCase):
+    def setUp(self):
+        self.file = Path(tempfile.mkdtemp()) / "commands.json"
+
+    def test_untouched_former_defaults_are_removed(self):
+        former_defaults_file(self.file)
+        manager = CommandsManager(self.file)
+        self.assertEqual(manager.get_commands(), {})
+        self.assertEqual(manager.get_gesture_mappings(), {})
+
+    def test_own_command_and_mapping_stay(self):
+        commands = dict(FORMER_DEFAULT_COMMANDS, lights={"label": "Lights", "type": "shell",
+                                                         "payload": {"command": "true"}, "cooldown_ms": 1000})
+        former_defaults_file(self.file, commands, dict(FORMER_DEFAULT_GESTURE_MAPPINGS, swipe_up="lights"))
+        manager = CommandsManager(self.file)
+        self.assertEqual(list(manager.get_commands()), ["lights"])
+        self.assertEqual(manager.get_gesture_mappings(), {"swipe_up": "lights"})
+
+    def test_changed_default_command_stays(self):
+        commands = dict(FORMER_DEFAULT_COMMANDS)
+        commands["volume_up"] = dict(commands["volume_up"], payload={"key": "volumeup", "count": 5})
+        former_defaults_file(self.file, commands)
+        self.assertEqual(list(CommandsManager(self.file).get_commands()), ["volume_up"])
+
+    def test_default_command_mapped_by_the_user_stays_with_that_mapping(self):
+        former_defaults_file(self.file, mappings={"thumbs_up": "volume_up", "swipe_right": "media_next"})
+        manager = CommandsManager(self.file)
+        self.assertEqual(list(manager.get_commands()), ["media_next"])
+        self.assertEqual(manager.get_gesture_mappings(), {"swipe_right": "media_next"})
+
+    def test_default_gesture_remapped_by_the_user_stays(self):
+        former_defaults_file(self.file, mappings={"thumbs_up": "volume_mute"})
+        manager = CommandsManager(self.file)
+        self.assertEqual(manager.get_gesture_mappings(), {"thumbs_up": "volume_mute"})
+        self.assertEqual(list(manager.get_commands()), ["volume_mute"])
+
+    def test_cleanup_runs_once(self):
+        former_defaults_file(self.file)
+        manager = CommandsManager(self.file)
+        # The user adds a former default again by hand, on purpose
+        manager.upsert_command(CommandDef(name="volume_up", **FORMER_DEFAULT_COMMANDS["volume_up"]))
+        manager.set_gesture_mapping("thumbs_up", "volume_up")
+        again = CommandsManager(self.file)
+        self.assertEqual(list(again.get_commands()), ["volume_up"])
+        self.assertEqual(again.get_gesture_mappings(), {"thumbs_up": "volume_up"})
 
 
 class TestReservedGestures(unittest.TestCase):
@@ -282,7 +360,8 @@ class TestReservedGestures(unittest.TestCase):
         self.assertEqual(executor.reserved_gestures(), {})
 
     def test_remove_mapping_in_memory(self):
-        mapper = ActionMapper()
+        mapper = ActionMapper(mapping={GestureType.FIST: "media_pause"})
+        self.assertIsNotNone(mapper.get_action(GestureType.FIST))
         mapper.remove_mapping(GestureType.FIST)
         self.assertIsNone(mapper.get_action(GestureType.FIST))
 
@@ -291,6 +370,9 @@ class TestReservedGestures(unittest.TestCase):
 class TestMappingEndpoints(unittest.TestCase):
     def setUp(self):
         self.manager = CommandsManager(Path(tempfile.mkdtemp()) / "commands.json")
+        for name in ("volume_up", "volume_mute"):
+            self.manager.upsert_command(CommandDef(name=name, **FORMER_DEFAULT_COMMANDS[name]))
+        self.manager.set_gesture_mapping("thumbs_up", "volume_up")
         self.executor = ActionExecutor(
             mapper=ActionMapper(commands_manager=self.manager), engage_gate=EngageGate()
         )
