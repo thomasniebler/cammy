@@ -389,6 +389,7 @@ class TestRestEndpoints(unittest.TestCase):
         self.assertEqual(face.names, ["Alice"])
 
 
+@unittest.skipUnless(HAVE_CLIENT, "fastapi test client not available")
 class TestActionSwitchReconciliation(unittest.TestCase):
     """The hand loop also checks action.enabled from the config: status/enable must agree with it."""
 
