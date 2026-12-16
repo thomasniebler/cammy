@@ -310,6 +310,36 @@ class TestStereoPipeline(unittest.TestCase):
         again = StereoPipeline(FakeDetector(), baseline_cm=20.0, calibration_file=self.file)
         self.assertTrue(again.status()["calibrated"])
 
+    def _show_two(self, rig, i, t):
+        """A left and a right hand, seen by both cameras."""
+        left, right = rig.frames(60, start=i)[0], rig.frames(60, start=i + 60)[-1]
+        self.detector.hands = [
+            {"landmarks": right[2].tolist(), "hand_type": HandType.RIGHT},
+            {"landmarks": left[2].tolist(), "hand_type": HandType.LEFT},
+        ]
+        self.pipeline.process_second(None, t)
+        hands = [detected(left[1], HandType.LEFT, "l"), detected(right[1], HandType.RIGHT, "r")]
+        self.pipeline.locate(hands, t, ASPECT)
+        return hands
+
+    def test_moved_camera_is_noticed_with_both_hands_in_view(self):
+        t = self._calibrate()
+        moved = Rig(angles=(-4.0, -6.0, 0.0), seed=2)
+        for k in range(20):
+            self._show_two(moved, 500, t + 1 + k * 0.5)
+        self.assertFalse(self.pipeline.status()["calibrated"])
+
+    def test_moved_camera_forgets_the_saved_calibration(self):
+        t = self._calibrate()
+        self.assertTrue(self.file.exists())
+        moved = Rig(angles=(-4.0, -6.0, 0.0), seed=2)
+        for k, frame in enumerate(moved.frames(40)):
+            self._show(self.pipeline, frame, t + 1 + k * 0.5)
+        self.assertFalse(self.pipeline.status()["calibrated"])
+        self.assertFalse(self.file.exists())
+        again = StereoPipeline(FakeDetector(), baseline_cm=20.0, calibration_file=self.file)
+        self.assertFalse(again.status()["calibrated"])
+
     def test_calibration_for_another_camera_distance_is_not_used(self):
         self._calibrate()
         again = StereoPipeline(FakeDetector(), baseline_cm=12.0, calibration_file=self.file)

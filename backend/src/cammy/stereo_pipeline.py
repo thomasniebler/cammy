@@ -98,6 +98,12 @@ class StereoPipeline:
         self._saved = calibration
         if calibration is None:
             logger.info("The cameras no longer match their calibration: calibrating again")
+            # Not to be used at the next start either
+            if self._file is not None:
+                try:
+                    self._file.unlink(missing_ok=True)
+                except OSError as e:
+                    logger.warning(f"Could not remove {self._file}: {e}")
             return
         logger.info(
             f"Cameras calibrated: field of view {calibration.fov_degrees:.0f}°, "
@@ -179,20 +185,8 @@ class StereoPipeline:
         if len(first) == 1 and len(second) == 1:
             return [(0, 0)], True
 
-        small, large = (first, second) if len(first) <= len(second) else (second, first)
-        swap = small is not first
-        options = [list(enumerate(p)) for p in permutations(range(len(large)), len(small))]
-        if swap:
-            options = [[(j, i) for i, j in option] for option in options]
-
-        if calibration is not None:
-            def cost(option: List[Tuple[int, int]]) -> float:
-                return sum(float(np.median(calibration.error_of(first[i], second[j]))) for i, j in option)
-
-            return min(options, key=cost), False
-
-        # Not calibrated yet: left and right hand tell the two apart, if each
-        # camera sees one of each
+        # Left and right hand tell two hands apart without the calibration, if
+        # each camera sees one of each. Such pairs also show when a camera moved.
         known = (HandType.LEFT, HandType.RIGHT)
         if (
             len(first) == len(second) == 2
@@ -200,7 +194,19 @@ class StereoPipeline:
             and set(second_types) == set(known)
         ):
             return [(i, second_types.index(t)) for i, t in enumerate(first_types)], True
-        return [], False
+        if calibration is None:
+            return [], False
+
+        small, large = (first, second) if len(first) <= len(second) else (second, first)
+        swap = small is not first
+        options = [list(enumerate(p)) for p in permutations(range(len(large)), len(small))]
+        if swap:
+            options = [[(j, i) for i, j in option] for option in options]
+
+        def cost(option: List[Tuple[int, int]]) -> float:
+            return sum(float(np.median(calibration.error_of(first[i], second[j]))) for i, j in option)
+
+        return min(options, key=cost), False
 
     def locate(self, hands: List[DetectedHand], timestamp: float, aspect: float) -> None:
         """Set ``position_cm`` on the hands the second camera sees too.

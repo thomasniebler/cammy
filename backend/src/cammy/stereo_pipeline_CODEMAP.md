@@ -42,8 +42,8 @@ first camera ─▶ HandPipeline.process() ─▶ locate(hands, capture time)
                     │
                     ├─ _second_at()        second camera's hands carried on to the first camera's
                     │                      capture time (linear, from its last two pictures)
-                    ├─ _pair()             which hand is which: one each; else by the calibration;
-                    │                      else left/right
+                    ├─ _pair()             which hand is which: one each; else left/right (both beyond
+                    │                      doubt, so they also show a moved camera); else by the calibration
                     ├─ StereoCalibrator.add()   only pairs beyond doubt, of a slow hand, close in time
                     │     ├─ keeps frames per cell (place in the picture x hand size)
                     │     ├─ estimate when the hand has been around: two halves must agree
@@ -69,6 +69,7 @@ the optical centre in the middle of the picture.
 
 The calibration is saved to `~/.config/cammy/stereo.json` (with the baseline it was made
 for) and restored at start; if it no longer fits it is dropped like after a moved camera.
+Dropping a calibration also deletes the file.
 
 ## Constants
 
