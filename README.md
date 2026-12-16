@@ -31,8 +31,7 @@ The pointer only reacts after you take control with an open palm.
 | 👌 Pinch | Click (short) or drag (held) |
 | ✌️ Peace, moved up/down | Scroll |
 | ✊ Fist, held | Give control back |
-| 👍 Thumbs up | Volume up (command, changeable) |
-| 👎 Thumbs down | Volume down (command, changeable) |
+| 👍 Thumbs up, 👎 thumbs down, swipes, grab, body poses | Nothing until you map a command to them |
 
 ---
 

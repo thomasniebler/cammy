@@ -218,19 +218,13 @@ python -c "from cammy.camera_capture import get_available_cameras; print(get_ava
 
 Customize which gesture triggers which action via the web interface or REST API.
 
-### Available Actions
+### Commands
 
-| Action | Description |
-|--------|-------------|
-| `media_play` | Play media |
-| `media_pause` | Pause media |
-| `media_next` | Next track/slide |
-| `media_prev` | Previous track/slide |
-| `volume_up` | Increase volume |
-| `volume_down` | Decrease volume |
-| `volume_mute` | Toggle mute |
-| `webhook:URL` | Send webhook |
-| `shell:command` | Run shell command |
+There are no built-in commands and no default mappings: a gesture does nothing
+until you create a command and map it. Commands and mappings are stored in
+`~/.config/cammy/commands.json`. See
+[Running commands with gestures](GUIDE.md#running-commands-with-gestures) for
+the command types.
 
 ### Set via REST API
 
@@ -238,7 +232,7 @@ Customize which gesture triggers which action via the web interface or REST API.
 # Get current mappings
 curl http://localhost:50800/api/gestures/mapping
 
-# Update mapping
+# Map a gesture to a command you created (here one named "volume_mute")
 curl -X POST http://localhost:50800/api/gestures/mapping \
   -H "Content-Type: application/json" \
   -d '{"gesture": "thumbs_down", "action": "volume_mute"}'
@@ -250,7 +244,7 @@ curl -X DELETE http://localhost:50800/api/gestures/mapping/thumbs_down
 The GET answer also lists every mappable gesture under `gestures`. A gesture with a
 `reserved` reason is used by the pointer (pointing, pinch, the engage/disengage and scroll
 gestures): a command mapped to it does not fire while mouse control is on. With the default
-settings only `thumbs_up` and `thumbs_down` are free.
+settings `thumbs_up`, `thumbs_down`, the motion gestures and the body poses are free.
 
 ## Motion gestures
 

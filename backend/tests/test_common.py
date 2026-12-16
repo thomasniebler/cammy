@@ -23,7 +23,6 @@ from cammy.common.config import (
 )
 from cammy.common.types import (
     GestureType,
-    ActionType,
     DetectedFace,
     DetectedHand,
     BoundingBox,
@@ -215,17 +214,6 @@ class TestTypes(unittest.TestCase):
 
         self.assertEqual(data["type"], "fist")
         self.assertEqual(data["confidence"], 0.85)
-
-    def test_gesture_action_mapping(self):
-        """Test gesture action mapping."""
-        from cammy.common.types import GESTURE_ACTION_MAPPING
-
-        self.assertEqual(
-            GESTURE_ACTION_MAPPING[GestureType.FIST], ActionType.MEDIA_PAUSE
-        )
-        self.assertEqual(
-            GESTURE_ACTION_MAPPING[GestureType.OPEN_PALM], ActionType.MEDIA_PLAY
-        )
 
 
 if __name__ == "__main__":

@@ -278,6 +278,8 @@ engage gate they only count while engaged (`_motion_allowed`).
 
 `ActionExecutor.reserved_gestures()` lists the gestures the pointer takes before the
 gesture → command mapping is consulted (pointing, pinch, engage/disengage, scroll), with a
-reason each. `ActionMapper.remove_mapping()` unmaps a gesture. `CommandsManager` only fills
-in defaults for a section missing from `commands.json`: a deleted command or mapping stays
-deleted across restarts.
+reason each. `ActionMapper.remove_mapping()` unmaps a gesture. `CommandsManager` starts
+without commands and mappings. The ones older versions started with
+(`FORMER_DEFAULT_COMMANDS`, `FORMER_DEFAULT_GESTURE_MAPPINGS`) are removed from an existing
+`commands.json` once, as far as the user did not change or map them; the file then carries
+`"former_defaults_removed": true`.

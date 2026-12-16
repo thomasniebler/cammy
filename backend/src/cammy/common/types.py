@@ -253,16 +253,6 @@ MAPPABLE_GESTURES = (
 ) + MOTION_GESTURES + POSE_GESTURES
 
 
-# Registry for gesture action mappings
-GESTURE_ACTION_MAPPING: Dict[GestureType, ActionType] = {
-    GestureType.FIST: ActionType.MEDIA_PAUSE,
-    GestureType.OPEN_PALM: ActionType.MEDIA_PLAY,
-    GestureType.THUMBS_UP: ActionType.VOLUME_UP,
-    GestureType.THUMBS_DOWN: ActionType.VOLUME_DOWN,
-    GestureType.PEACE: ActionType.MEDIA_NEXT,
-}
-
-
 _IDENTITY_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
 
 

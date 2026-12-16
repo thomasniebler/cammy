@@ -118,9 +118,14 @@ A command is one of three things:
 | `shell` | Runs a shell command | `command` (`notify-send hi`) |
 | `webhook` | Sends a web request | `url`, `method`, `body` |
 
-Create commands in the **Commands** card, then pick one per gesture in the
-**Gesture Mappings** card. "— no action —" removes a mapping. Each command has
+Cammy starts without any command and without any mapping. Create commands in
+the **Commands** card, then pick one per gesture in the **Gesture Mappings** card. "— no action —" removes a mapping. Each command has
 a cooldown, the shortest time between two runs.
+
+Earlier versions started with seven media commands and five mappings. On its
+first start this version removes those from `~/.config/cammy/commands.json`
+once, as far as they are untouched: a command you changed, created or mapped
+to a gesture yourself stays, and so do the mappings to it.
 
 Cammy recognises seven hand shapes (fist, open palm, thumbs up, thumbs down,
 peace, pointing and pinch), five [motion gestures](#motion-gestures) and six

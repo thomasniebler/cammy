@@ -904,7 +904,7 @@ function App() {
               )}
 
               <div className="cmd-list">
-                {commands.length === 0 && <p className="empty-hint">No commands yet</p>}
+                {commands.length === 0 && <p className="empty-hint">No commands yet. Create one with "+ New", then map it to a gesture.</p>}
                 {commands.map(cmd => (
                   <div key={cmd.name} className="cmd-item">
                     {editingCmd?.name === cmd.name && !isNewCmd ? (

@@ -9,7 +9,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from cammy import action_executor as ae
-from cammy.action_executor import ActionExecutor, MouseControlAction
+from cammy.action_executor import ActionExecutor, ActionMapper, MouseControlAction
 from cammy.common.pinch import PinchTracker, pinch_ratio
 from cammy.common.hand_tracker import HandTracker
 from cammy.common.learned_gestures import LearnedGestures
@@ -240,7 +240,7 @@ class TestScroll(unittest.TestCase):
         self.assertEqual([c for c in self.mouse.calls if c[0] == "scroll"], [])
 
     def test_disabled_scroll_gesture_keeps_its_mapped_action(self):
-        ex = ActionExecutor(scroll_gesture=None)
+        ex = ActionExecutor(mapper=ActionMapper(mapping={GestureType.PEACE: "media_next"}), scroll_gesture=None)
         ex._mouse_control = FakeMouse()
         with mock.patch.object(ex, "_execute_action") as run_action:
             ex.execute([self.peace(0.5)])
