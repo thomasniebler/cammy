@@ -25,6 +25,8 @@ class PerformanceConfig:
     face_process: bool = True
     face_nice: int = 15
     face_threads: int = 2
+    # Body pose detection runs at this rate (it costs about 20 ms of CPU per frame)
+    pose_fps: int = 10
     frame_skip: int = 1
     detection_resolution: tuple = (320, 240)
     parallel_processing: bool = True
@@ -51,6 +53,10 @@ class DetectionConfig:
     # Motion gestures: swipes with an open hand (left/right/up/down) and grab
     # (open hand closes to a fist). A swipe has to travel `swipe_min_distance`
     # of the picture; raise it when ordinary movement triggers swipes.
+    # Body poses (arms up, one arm up, T-pose, leaning): detect them at all,
+    # and how long a pose has to be held before it counts
+    pose_enabled: bool = True
+    pose_hold_ms: int = 500
     motion_gestures: bool = True
     swipe_min_distance: float = 0.2
 

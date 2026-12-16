@@ -35,6 +35,7 @@ Cammy is a real-time face detection/recognition and hand gesture recognition sys
 | Camera | `camera_capture.py` | Video frame capture |
 | Face | `face_pipeline.py` | Face detection + recognition |
 | Hand | `hand_pipeline.py` | Hand gesture detection |
+| Pose | `pose_pipeline.py` | Body pose detection |
 | Action | `action_executor.py` | Execute actions from gestures |
 | Server | `server.py` | WebSocket + REST API |
 
@@ -47,6 +48,7 @@ Cammy is a real-time face detection/recognition and hand gesture recognition sys
 | `metrics.py` | Performance metrics |
 | `config.py` | Configuration management |
 | `types.py` | Shared types and enums |
+| `body_pose.py` | Body pose classification and hold time |
 | `motion.py` | Motion gestures per hand: swipes and grab |
 | `keyboard_layout.py` | Which key types which character on the layout in use (for ydotool) |
 | `diagnostics.py` | What is not working and how to fix it (`GET /api/status`, start-up log) |
@@ -57,6 +59,7 @@ Each module has a corresponding `CODEMAP.md` file that describes its layout:
 - `camera_capture_CODEMAP.md`
 - `face_pipeline_CODEMAP.md`
 - `hand_pipeline_CODEMAP.md`
+- `pose_pipeline_CODEMAP.md`
 - `action_executor_CODEMAP.md`
 - `server_CODEMAP.md`
 
@@ -88,12 +91,14 @@ Defined in `common/types.py`:
 ```python
 # Enums
 GestureType: FIST, OPEN_PALM, THUMBS_UP, THUMBS_DOWN, PEACE, POINTING, OK_SIGN,
-             SWIPE_LEFT, SWIPE_RIGHT, SWIPE_UP, SWIPE_DOWN, GRAB (motion gestures)
+             SWIPE_LEFT, SWIPE_RIGHT, SWIPE_UP, SWIPE_DOWN, GRAB (motion gestures),
+             ARMS_UP, LEFT_ARM_UP, RIGHT_ARM_UP, T_POSE, LEAN_LEFT, LEAN_RIGHT (body poses)
 ActionType: MEDIA_PLAY, MEDIA_PAUSE, MEDIA_NEXT, VOLUME_UP, ...
 
 # Data classes
 DetectedFace: identity, confidence, bbox
-DetectedHand: gesture, gesture_confidence, hand_type
+DetectedHand: gesture, gesture_confidence, hand_type, motion
+DetectedPose: pose, started, landmarks
 Action: action_type, action_name, payload
 ```
 

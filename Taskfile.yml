@@ -27,14 +27,16 @@ tasks:
       - uv sync --extra dev --extra hand --extra server --extra action --extra face
 
   download-models:
-    desc: Download the MediaPipe hand and face models to ~/.config/cammy/models (skipped if present)
+    desc: Download the MediaPipe hand, face and pose models to ~/.config/cammy/models (skipped if present)
     vars:
       BASE: https://storage.googleapis.com/mediapipe-models
     cmds:
       - curl -L --fail --create-dirs -o "$HOME/.config/cammy/models/hand_landmarker.task" {{.BASE}}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
       - curl -L --fail --create-dirs -o "$HOME/.config/cammy/models/face_detector.tflite" {{.BASE}}/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite
+      - curl -L --fail --create-dirs -o "$HOME/.config/cammy/models/pose_landmarker_lite.task" {{.BASE}}/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
     status:
       - test -s "$HOME/.config/cammy/models/hand_landmarker.task"
+      - test -s "$HOME/.config/cammy/models/pose_landmarker_lite.task"
       - test -s "$HOME/.config/cammy/models/face_detector.tflite"
 
   install-frontend:

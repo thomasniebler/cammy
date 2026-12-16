@@ -33,6 +33,13 @@ class GestureType(str, Enum):
     SWIPE_UP = "swipe_up"
     SWIPE_DOWN = "swipe_down"
     GRAB = "grab"
+    # Body poses (common/body_pose.py); left/right are the person's own
+    ARMS_UP = "arms_up"
+    LEFT_ARM_UP = "left_arm_up"
+    RIGHT_ARM_UP = "right_arm_up"
+    T_POSE = "t_pose"
+    LEAN_LEFT = "lean_left"
+    LEAN_RIGHT = "lean_right"
     UNKNOWN = "unknown"
     NONE = "none"
 
@@ -140,6 +147,27 @@ class DetectedHand:
 
 
 @dataclass
+class DetectedPose:
+    """The person seen by the pose pipeline."""
+
+    # Pose being held right now (a member of POSE_GESTURES), None for no pose
+    pose: Optional[GestureType] = None
+    # The pose on the one frame it starts to count (held long enough), else None
+    started: Optional[GestureType] = None
+    # 33 MediaPipe pose landmarks as [x, y, visibility] in picture coordinates
+    landmarks: Optional[List[List[float]]] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        result: Dict[str, Any] = {"pose": self.pose.value if self.pose else None}
+        if self.landmarks:
+            result["landmarks"] = [
+                [round(p[0], 4), round(p[1], 4), round(p[2] if len(p) > 2 else 1.0, 2)]
+                for p in self.landmarks
+            ]
+        return result
+
+
+@dataclass
 class Action:
     """Action to execute."""
 
@@ -203,7 +231,17 @@ MOTION_GESTURES = (
     GestureType.GRAB,
 )
 
-# Gestures the pipeline can produce, i.e. the ones a command can be mapped to
+# Body poses (common/body_pose.py)
+POSE_GESTURES = (
+    GestureType.ARMS_UP,
+    GestureType.LEFT_ARM_UP,
+    GestureType.RIGHT_ARM_UP,
+    GestureType.T_POSE,
+    GestureType.LEAN_LEFT,
+    GestureType.LEAN_RIGHT,
+)
+
+# Gestures the pipelines can produce, i.e. the ones a command can be mapped to
 MAPPABLE_GESTURES = (
     GestureType.FIST,
     GestureType.OPEN_PALM,
@@ -212,7 +250,7 @@ MAPPABLE_GESTURES = (
     GestureType.PEACE,
     GestureType.POINTING,
     GestureType.OK_SIGN,
-) + MOTION_GESTURES
+) + MOTION_GESTURES + POSE_GESTURES
 
 
 # Registry for gesture action mappings

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useWebSocket } from './hooks/useWebSocket'
 import Help from './Help'
+import { BodyPose, POSE_LABELS, drawSkeleton } from './bodyPose'
 import { StatusCard, noPicture, useBackendStatus } from './Status'
 import TeachGestures from './TeachGestures'
 import {
@@ -89,6 +90,12 @@ const GESTURE_EMOJI: Record<string, string> = {
   swipe_up: '⬆️',
   swipe_down: '⬇️',
   grab: '🤏',
+  arms_up: '🙌',
+  left_arm_up: '🙋',
+  right_arm_up: '🙋',
+  t_pose: '🧍',
+  lean_left: '↙️',
+  lean_right: '↘️',
 }
 
 // ── Blank command template ────────────────────────────────────────────────────
@@ -307,6 +314,7 @@ function App() {
   const [activeTab, setActiveTab] = useState<Tab>('main')
   const [faces, setFaces] = useState<DetectedFace[]>([])
   const [hands, setHands] = useState<DetectedHand[]>([])
+  const [body, setBody] = useState<BodyPose | null>(null)
   const [identities, setIdentities] = useState<Identity[]>([])
   const [commands, setCommands] = useState<Command[]>([])
   const [gestureMappings, setGestureMappings] = useState<GestureMapping[]>([])
@@ -363,6 +371,9 @@ function App() {
       }
       if (data.type === 'gestures' || data.type === 'camera_frame') {
         setHands(data.gestures || [])
+      }
+      if (data.type === 'pose') {
+        setBody(data.landmarks ? { pose: data.pose ?? null, landmarks: data.landmarks } : null)
       }
       if (data.type === 'pointer_debug') {
         setPointerDebug(prev => applyPointerDebug(prev, data as PointerDebugMessage))
@@ -650,6 +661,8 @@ function App() {
       ctx.fillText(`${face.identity ?? 'unknown'} (${(face.confidence * 100).toFixed(0)}%)`, x, y - 5)
     })
 
+    drawSkeleton(ctx, body, canvas.width, canvas.height)
+
     // Square/box around each detected hand (bbox is normalised)
     hands.forEach(hand => {
       if (!hand.bbox) return
@@ -764,7 +777,7 @@ function App() {
         }
       }
     }
-  }, [faces, hands, frameSize, pointerDebug, showPointerDebug])
+  }, [faces, hands, body, frameSize, pointerDebug, showPointerDebug])
 
   useEffect(() => { drawDetections() }, [drawDetections])
 
@@ -1007,6 +1020,12 @@ function App() {
               <div className="metrics">
                 <div className="metric-row"><span>Faces</span><span>{faces.length}</span></div>
                 <div className="metric-row"><span>Hands</span><span>{hands.length}</span></div>
+                {body && (
+                  <div className="metric-row">
+                    <span>Body pose</span>
+                    <span>{body.pose ? POSE_LABELS[body.pose] ?? body.pose : 'none'}</span>
+                  </div>
+                )}
                 <div className="metric-row"><span>Backend</span><span>{wsConnected ? '🟢' : '🔴'}</span></div>
                 {pointer && (
                   <div className="metric-row">

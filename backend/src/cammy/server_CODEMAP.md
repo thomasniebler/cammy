@@ -151,6 +151,11 @@ RestAPI
 - To add TLS: Wrap websocket with ssl context
 - To scale: Add Redis pub/sub for multi-process broadcasting
 - To add compression: Enable websockets per-message deflate
+## Body pose messages
+
+`broadcast_pose(pose)` sends `{"type": "pose", "pose": name | null, "landmarks": [[x, y, v] × 33]}`
+(no `landmarks` when nobody is seen). The frontend draws the skeleton (`frontend/src/bodyPose.ts`).
+
 ## Status (`GET /api/status`)
 
 `RestAPI.find_problems()` collects the state of the camera (age of the newest frame), hand

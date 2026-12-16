@@ -1426,6 +1426,20 @@ class ActionExecutor:
         self._emit_pointer_debug(pointer_active)
         return executed
 
+    def trigger(self, gesture: GestureType) -> List[Action]:
+        """Run the command mapped to an event that is not tied to a hand (a body pose).
+
+        Unlike hand gestures this does not need pointer control: nothing is
+        mapped to a pose by default, and a pose has to be held before it counts.
+
+        Returns:
+            The executed actions (empty when disabled, unmapped or on cooldown).
+        """
+        executed: List[Action] = []
+        if self._enabled:
+            self._dispatch_mapped(gesture, executed)
+        return executed
+
     @property
     def _motion_allowed(self) -> bool:
         """Motion gestures count: always without an engage gate, else only while engaged."""

@@ -271,6 +271,9 @@ the character needs it. `action.keyboard_layout` overrides the detection.
 notification as a hand shape (`_dispatch_mapped`), before the hand's shape is looked at. With an
 engage gate they only count while engaged (`_motion_allowed`).
 
+`ActionExecutor.trigger(gesture)` runs the command mapped to an event that is not tied to a hand
+(a body pose from `pose_pipeline.py`): same mapping, cooldown and notification, no engage gate.
+
 ## Reserved gestures
 
 `ActionExecutor.reserved_gestures()` lists the gestures the pointer takes before the
