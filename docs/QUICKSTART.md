@@ -1,146 +1,78 @@
-# Quickstart Guide
+# Quickstart
 
-Get Cammy running in 5 minutes.
+From a fresh clone to moving the mouse pointer with your hand.
 
-## Prerequisites
+## What you need
 
-- **Python 3.10+** with `uv` package manager
-- **Node.js 18+** (for frontend)
-- **Webcam** (built-in or USB)
-- **macOS / Linux / Windows**
+- Linux with a webcam (built for Hyprland/Wayland; X11 works through pyautogui)
+- Python 3.10 or newer with [uv](https://github.com/astral-sh/uv)
+- Node.js 18 or newer
+- [Task](https://taskfile.dev)
+- `ydotool` with a running `ydotoold`, for clicks, scrolling and key presses on Wayland
 
-## Step 1: Clone and Install
+## 1. Install
 
 ```bash
-# Clone the repository
-git clone https://github.com/yourusername/cammy.git
+git clone https://github.com/thomasniebler/cammy.git
 cd cammy
-
-# Install backend dependencies
-cd backend
-uv pip install -e ".[dev]"
-
-# Install frontend dependencies
-cd ../frontend
-npm install
-```
-
-Or use the Taskfile:
-
-```bash
 task install
 ```
 
-## Step 2: Start the Backend
+This installs the backend with hand detection, the web API and the action
+backends, downloads the MediaPipe models to `~/.config/cammy/models/`, and
+installs the frontend.
 
-In a terminal, run:
+A plain `uv sync` is not enough: it installs neither hand detection nor the web
+API, and the web page then stays empty.
 
-```bash
-cd backend
-source .venv/bin/activate
-python -m cammy.main
-```
+Face recognition is optional and a large download: `task install-face`.
 
-Or use Taskfile:
-
-```bash
-task dev-backend
-```
-
-You should see output like:
-```
-2024-01-01 12:00:00 | INFO | cammy | CammyApp initialized
-2024-01-01 12:00:00 | INFO | cammy | Cammy started successfully
-```
-
-## Step 3: Start the Frontend
-
-In another terminal, run:
+## 2. Start
 
 ```bash
-cd frontend
-npm run dev
+task dev-backend     # terminal 1
+task dev-frontend    # terminal 2
 ```
 
-Open http://localhost:5173 in your browser.
+The backend log ends with `Cammy started successfully`. If it says
+`Cammy started with N problem(s)`, the lines above name each problem and its fix.
 
-## Step 4: Configure Your First Identity
+Open http://localhost:5173. You should see the camera picture. If not, a
+**Not working** card under the picture says why.
 
-1. **Start your webcam** - The frontend should show your camera feed
-2. **Click "Add Identity"** - Enter your name
-3. **Look at the camera** - Ensure your face is visible
-4. **The system will capture and enroll your face**
+## 3. Move the pointer
 
-## Step 5: Test Gestures
+1. Hold an open palm 🖐 towards the camera for half a second. "Pointer control"
+   under Metrics changes to "engaged".
+2. Point ☝️: the pointer follows your index fingertip.
+3. Pinch 👌 thumb and index finger to click; keep pinching to drag.
+4. Make a fist ✊ to give control back.
 
-Try these gestures in front of your camera:
+## 4. Run a command with a gesture
 
-| Gesture | Default Action |
-|---------|---------------|
-| ✊ Fist | Media pause |
-| ✋ Open Palm | Media play |
-| 👍 Thumbs Up | Volume up |
-| 👎 Thumbs Down | Volume down |
-| ✌️ Peace | Next track |
+1. In the **Commands** card press **+ New**, choose the type `keypress` and
+   enter a key such as `volumemute`.
+2. In the **Gesture Mappings** card choose that command for 👍 thumbs up.
+3. Show a thumbs up. The **Last Action** card shows the command and its cooldown.
+
+Only thumbs up and thumbs down are free by default; the
+[guide](GUIDE.md#running-commands-with-gestures) explains why and how to change it.
 
 ## Troubleshooting
 
-### Camera Not Found
+| Problem | Fix |
+|---|---|
+| Web page empty, "The backend does not answer." | Start the backend; if it runs, `task install-backend` |
+| "Camera N delivers no picture." | Choose another camera in the list under the picture; close programs using it |
+| Camera permission denied | Add your user to the `video` group: `sudo usermod -aG video $USER`, then log in again |
+| "Hand detection is off" | `task download-models` or `task install-backend`, as the card says |
+| Pointer moves but does not click | Start `ydotoold` |
+| Low frame rate in dim light | `camera.keep_framerate` is on by default; add light or see [configuration](CONFIGURATION.md) |
 
-```
-Error: No camera available
-```
+More in the [guide](GUIDE.md#when-something-does-not-work).
 
-**Solution:** Check that your webcam is connected and not in use by another app.
+## Next
 
-### Low FPS
-
-If detection is slow, edit `~/.config/cammy/config.json`:
-
-```json
-{
-  "performance": {
-    "tier": "low",
-    "target_fps": 15
-  }
-}
-```
-
-### Actions Not Working
-
-Key presses go through `ydotool` when `ydotoold` is running (Wayland and X11); letter
-keys follow a US layout (see `common/keys.py`). Otherwise they need `pyautogui` (X11 only).
-Install with:
-
-```bash
-uv pip install pyautogui
-```
-
-### Permission Denied (Linux)
-
-```bash
-# Allow camera access
-sudo chmod +777 /dev/video0
-
-# Or check with
-ls -la /dev/video*
-```
-
-## Next Steps
-
-- [Configure custom gestures](./configuration.md#gesture-mappings)
-- [Set up webhook actions](./configuration.md#webhook-actions)
-- [Adjust detection thresholds](./configuration.md#detection-settings)
-
-## Quick Commands Reference
-
-```bash
-# Start everything
-task dev
-
-# Run tests
-task test
-
-# Build for production
-task build
-```
+- [Guide](GUIDE.md): everything Cammy can do
+- [Configuration](CONFIGURATION.md): every setting
+- `task test`: run the tests

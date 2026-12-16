@@ -190,7 +190,11 @@ class CammyApp:
         # Start processing threads
         self._start_processing_threads()
 
-        logger.info("Cammy started successfully")
+        # The backend runs without its optional parts; say so instead of a bare "started"
+        problems = [p for p in self._server.find_problems() if p.id != "camera"]  # still opening
+        for problem in problems:
+            logger.warning(f"{problem.message} {problem.fix}")
+        logger.info("Cammy started" + (f" with {len(problems)} problem(s), see above" if problems else " successfully"))
 
     def _start_processing_threads(self) -> None:
         """Start the processing threads."""

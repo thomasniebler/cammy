@@ -79,11 +79,17 @@ class HandDetector:
         self._detector = None
         self._mp = None
         self._last_timestamp_ms = 0
+        # Why no hands can be detected, as (what is wrong, how to fix it); None = it works
+        self.problem: Optional[Tuple[str, str]] = None
         self._initialize()
 
     def _initialize(self) -> None:
         if not MEDIAPIPE_AVAILABLE:
             logger.warning("MediaPipe not available for hand detection")
+            self.problem = (
+                "the 'mediapipe' package is not installed.",
+                "Run `task install-backend` and restart the backend.",
+            )
             return
 
         try:
@@ -97,6 +103,11 @@ class HandDetector:
                 logger.warning(
                     f"Hand landmarker model not found at {model_path}. "
                     f"Download with: curl -L {_HAND_MODEL_URL} -o {model_path}"
+                )
+                self.problem = (
+                    f"the model file {model_path} is missing.",
+                    "Run `task download-models` (or: curl -L --create-dirs "
+                    f"{_HAND_MODEL_URL} -o {model_path}) and restart the backend.",
                 )
                 return
 
@@ -118,6 +129,7 @@ class HandDetector:
             )
         except Exception as e:
             logger.warning(f"MediaPipe hand init failed: {e}")
+            self.problem = (f"MediaPipe could not start ({e}).", "See the backend log.")
 
     def detect(self, frame: np.ndarray) -> List[Dict[str, Any]]:
         """Detect hands in a frame.
@@ -525,6 +537,11 @@ class HandPipeline:
     def is_running(self) -> bool:
         """Check if running."""
         return self._running
+
+    @property
+    def problem(self) -> Optional[Tuple[str, str]]:
+        """Why no hands can be detected, as (what is wrong, how to fix it); None = it works."""
+        return self._detector.problem
 
     def close(self) -> None:
         """Close the pipeline."""

@@ -47,6 +47,7 @@ Cammy is a real-time face detection/recognition and hand gesture recognition sys
 | `metrics.py` | Performance metrics |
 | `config.py` | Configuration management |
 | `types.py` | Shared types and enums |
+| `diagnostics.py` | What is not working and how to fix it (`GET /api/status`, start-up log) |
 
 ## CODEMAP Files
 
@@ -183,6 +184,12 @@ Optional:
 - `requests` (webhooks)
 - `websockets` (WebSocket server)
 - `fastapi` (REST API)
+
+## User documentation
+
+`docs/GUIDE.md` (what Cammy can do), `docs/QUICKSTART.md`, `docs/CONFIGURATION.md` and the
+in-app Help tab (`frontend/src/Help.tsx`). **When a change alters what a user sees or does,
+update them in the same change.**
 
 ## Notes for Future Agents
 

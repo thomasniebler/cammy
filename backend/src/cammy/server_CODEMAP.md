@@ -151,3 +151,11 @@ RestAPI
 - To add TLS: Wrap websocket with ssl context
 - To scale: Add Redis pub/sub for multi-process broadcasting
 - To add compression: Enable websockets per-message deflate
+## Status (`GET /api/status`)
+
+`RestAPI.find_problems()` collects the state of the camera (age of the newest frame), hand
+detection (`HandPipeline.problem`), the pointer and key backends and the WebSocket package and
+passes it to `common/diagnostics.py` (`find_problems`, pure). The answer is
+`{"ok": bool, "problems": [{id, message, fix, severity}]}`; the web UI shows it as the
+"Not working" card and `CammyApp.start()` logs the same lines. Without fastapi/uvicorn the
+server logs that the web UI will stay empty.

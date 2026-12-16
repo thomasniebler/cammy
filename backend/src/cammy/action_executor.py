@@ -808,6 +808,20 @@ class MouseControlAction:
         elif self._hypr is None:
             logger.warning("pyautogui not available for mouse control")
 
+    @property
+    def backend(self) -> Optional[str]:
+        """Pointer backend in use ("hyprland", "pyautogui") or None."""
+        if self._hypr:
+            return "hyprland"
+        return "pyautogui" if self._pyautogui else None
+
+    @property
+    def can_click(self) -> bool:
+        """False when the pointer can move but has no way to press a button."""
+        if self._hypr:
+            return self._hypr._ydotool is not None
+        return self._pyautogui is not None
+
     def monitor_info(self) -> Dict[str, Any]:
         """Monitors and the area the camera maps onto (empty without Hyprland)."""
         if not self._hypr:
@@ -1523,6 +1537,15 @@ class ActionExecutor:
         if self._scroll_gesture is not None:
             reserved.setdefault(self._scroll_gesture.value, "scrolls")
         return reserved
+
+    @property
+    def pointer_backend(self) -> Optional[str]:
+        """Pointer backend in use ("hyprland", "pyautogui") or None."""
+        return self._mouse_control.backend
+
+    @property
+    def pointer_can_click(self) -> bool:
+        return self._mouse_control.can_click
 
     @property
     def key_backend(self) -> Optional[str]:

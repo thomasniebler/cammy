@@ -26,9 +26,15 @@ from .common.logging import setup_logger
 from .common.types import is_valid_identity_name, PipelineResult, DetectedFace, DetectedHand, Action
 from .common.types import MAPPABLE_GESTURES
 from .common.commands import CommandDef, CommandsManager
+from .common.diagnostics import Problem, find_problems, problems_to_dict
 
 
 logger = setup_logger(__name__)
+
+_NO_WEB_UI = (
+    "The web UI will stay empty: fastapi/uvicorn are not installed, so there is no REST API "
+    "and no camera stream. Run `task install-backend` and restart."
+)
 
 
 def _check_websockets():
@@ -332,6 +338,21 @@ class RestAPI:
         self._camera = camera
         self._commands_manager = commands_manager
 
+    def find_problems(self) -> List[Problem]:
+        """Check camera, hand detection and the action backends."""
+        camera = self._camera
+        frame = camera.get_latest_frame() if camera else None
+        executor = self._action_executor
+        return find_problems(
+            camera_index=camera.device_index if camera else None,
+            frame_age_s=time.time() - frame.timestamp if frame is not None else None,
+            hand_problem=getattr(self._hand_pipeline, "problem", None),
+            key_backend=executor.key_backend if executor else None,
+            pointer_backend=executor.pointer_backend if executor else None,
+            pointer_can_click=executor.pointer_can_click if executor else False,
+            websocket_available=WEBSOCKETS_AVAILABLE,
+        )
+
     def create_app(self):
         """Create and configure FastAPI app."""
         if not FASTAPI_AVAILABLE:
@@ -388,6 +409,11 @@ class RestAPI:
         @app.get("/health")
         async def health():
             return {"status": "healthy"}
+
+        @app.get("/api/status")
+        async def status():
+            """What does not work right now, and how to fix it."""
+            return problems_to_dict(self.find_problems())
 
         @app.get("/api/config")
         async def get_config():
@@ -783,6 +809,10 @@ class CammyServer:
         if action_executor is not None:
             action_executor.set_on_action_executed(self._ws_server.broadcast)
 
+    def find_problems(self) -> List[Problem]:
+        """What does not work right now (see common/diagnostics.py)."""
+        return self._rest_api.find_problems()
+
     def broadcast(self, data: Dict[str, Any]) -> None:
         """Broadcast data to WebSocket clients."""
         self._ws_server.broadcast(data)
@@ -829,7 +859,9 @@ class CammyServer:
                     rest_thread.start()
                     logger.info(f"REST API started on {self._host}:{self._rest_port}")
                 except ImportError:
-                    logger.warning("uvicorn not available, REST API disabled")
+                    logger.error(_NO_WEB_UI)
+        elif start_rest:
+            logger.error(_NO_WEB_UI)
 
         self._running = True
         self._server_thread = threading.Thread(

@@ -332,3 +332,51 @@ describe('gesture mappings', () => {
     await waitFor(() => expect(screen.getByText(/Key presses cannot be sent/)).toBeTruthy())
   })
 })
+
+describe('status: what is not working', () => {
+  it('shows nothing when the backend reports no problems', async () => {
+    handlers['GET /api/status'] = () => ({ body: { ok: true, problems: [] } })
+    render(<App />)
+    await waitFor(() => expect(calls.some(c => c.url === '/api/status')).toBe(true))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText(/No camera picture/)).toBeNull()
+  })
+
+  it('lists the problems the backend reports, with their fix', async () => {
+    handlers['GET /api/status'] = () => ({
+      body: {
+        ok: false,
+        problems: [
+          { id: 'camera', message: 'Camera 0 delivers no picture.', fix: 'Choose another camera.', severity: 'error' },
+          { id: 'keys', message: 'Key presses cannot be sent.', fix: 'Start ydotoold.', severity: 'warning' },
+        ],
+      },
+    })
+    render(<App />)
+    expect(await screen.findByText('Camera 0 delivers no picture.')).toBeTruthy()
+    expect(screen.getByText('Start ydotoold.')).toBeTruthy()
+    expect(screen.getByText(/No camera picture/)).toBeTruthy()
+  })
+
+  it('says so when the backend does not answer', async () => {
+    handlers['GET /api/status'] = () => Promise.reject(new Error('down')) as never
+    render(<App />)
+    expect(await screen.findByText('The backend does not answer.')).toBeTruthy()
+    expect(screen.getByText(/task install-backend/)).toBeTruthy()
+  })
+
+  it('treats an API error (old backend, proxy error) as not answering', async () => {
+    handlers['GET /api/status'] = () => ({ status: 500 })
+    render(<App />)
+    expect(await screen.findByText('The backend does not answer.')).toBeTruthy()
+  })
+})
+
+describe('help tab', () => {
+  it('explains the pointer gestures', async () => {
+    render(<App />)
+    fireEvent.click(screen.getByText('Help'))
+    expect(screen.getByText('What Cammy does')).toBeTruthy()
+    expect(screen.getByText('Take control of the pointer')).toBeTruthy()
+  })
+})
