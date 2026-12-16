@@ -27,6 +27,8 @@ class PerformanceConfig:
     face_threads: int = 2
     # Body pose detection runs at this rate (it costs about 20 ms of CPU per frame)
     pose_fps: int = 10
+    # The second camera (camera.second_device_index) is looked at this often
+    depth_fps: int = 15
     frame_skip: int = 1
     detection_resolution: tuple = (320, 240)
     parallel_processing: bool = True
@@ -144,6 +146,13 @@ class CameraConfig:
     # Webcams lower their frame rate in dim light (30 -> 10 fps) when auto
     # exposure is on. True keeps the rate and accepts a darker image.
     keep_framerate: bool = True
+    # A second camera beside the first one gives each hand a position in space
+    # (in cm). None = no second camera. The two calibrate themselves on your
+    # hand; baseline_cm is the distance between the two lenses, which you measure.
+    second_device_index: Optional[int] = None
+    baseline_cm: float = 20.0
+    # Horizontal field of view the calibration starts from; it finds the real one
+    fov_degrees: float = 65.0
 
     def to_dict(self) -> Dict:
         return asdict(self)

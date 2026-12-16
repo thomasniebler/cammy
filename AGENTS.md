@@ -20,6 +20,7 @@ Cammy is a real-time face detection/recognition and hand gesture recognition sys
 │  camera_capture.py  │ Frames from webcam         │
 │  face_pipeline.py  │ Face detection/recognition│
 │  hand_pipeline.py │ Hand gesture detection      │
+│  stereo_pipeline.py│ Hand position, 2 cameras  │
 │  action_executor.py│ Execute actions            │
 │  server.py         │ WebSocket + REST server    │
 │  common/          │ Shared utilities          │
@@ -36,6 +37,7 @@ Cammy is a real-time face detection/recognition and hand gesture recognition sys
 | Face | `face_pipeline.py` | Face detection + recognition |
 | Hand | `hand_pipeline.py` | Hand gesture detection |
 | Pose | `pose_pipeline.py` | Body pose detection |
+| Stereo | `stereo_pipeline.py` | Hand position in space from a second camera |
 | Action | `action_executor.py` | Execute actions from gestures |
 | Server | `server.py` | WebSocket + REST API |
 
@@ -50,6 +52,7 @@ Cammy is a real-time face detection/recognition and hand gesture recognition sys
 | `types.py` | Shared types and enums |
 | `body_pose.py` | Body pose classification and hold time |
 | `motion.py` | Motion gestures per hand: swipes and grab |
+| `stereo.py` | Two cameras: self-calibration on hand landmarks, triangulation |
 | `keyboard_layout.py` | Which key types which character on the layout in use (for ydotool) |
 | `diagnostics.py` | What is not working and how to fix it (`GET /api/status`, start-up log) |
 
@@ -60,6 +63,7 @@ Each module has a corresponding `CODEMAP.md` file that describes its layout:
 - `face_pipeline_CODEMAP.md`
 - `hand_pipeline_CODEMAP.md`
 - `pose_pipeline_CODEMAP.md`
+- `stereo_pipeline_CODEMAP.md`
 - `action_executor_CODEMAP.md`
 - `server_CODEMAP.md`
 
@@ -97,7 +101,7 @@ ActionType: MEDIA_PLAY, MEDIA_PAUSE, MEDIA_NEXT, VOLUME_UP, ...
 
 # Data classes
 DetectedFace: identity, confidence, bbox
-DetectedHand: gesture, gesture_confidence, hand_type, motion
+DetectedHand: gesture, gesture_confidence, hand_type, motion, position_cm
 DetectedPose: pose, started, landmarks
 Action: action_type, action_name, payload
 ```
@@ -109,7 +113,7 @@ Config is stored in `~/.config/cammy/config.json`:
 - `detection`: thresholds, max_faces, max_hands
 - `action`: cooldown, enabled
 - `server`: host, port
-- `camera`: device_index, resolution, fps
+- `camera`: device_index, resolution, fps, second_device_index, baseline_cm
 
 ## Adding New Features
 

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useWebSocket } from './hooks/useWebSocket'
 import Help from './Help'
 import { BodyPose, POSE_LABELS, drawSkeleton } from './bodyPose'
+import { DepthStatus, describeDepth } from './depth'
 import { StatusCard, noPicture, useBackendStatus } from './Status'
 import TeachGestures from './TeachGestures'
 import {
@@ -27,6 +28,7 @@ interface DetectedHand {
   pointer?: { x: number; y: number }
   fingertip?: { x: number; y: number }
   bbox?: { x: number; y: number; width: number; height: number } // normalised 0-1
+  position_cm?: number[] // palm in space (x, y, z), only with a second camera
 }
 
 interface MonitorInfo {
@@ -315,6 +317,7 @@ function App() {
   const [faces, setFaces] = useState<DetectedFace[]>([])
   const [hands, setHands] = useState<DetectedHand[]>([])
   const [body, setBody] = useState<BodyPose | null>(null)
+  const [depth, setDepth] = useState<DepthStatus | null>(null)
   const [identities, setIdentities] = useState<Identity[]>([])
   const [commands, setCommands] = useState<Command[]>([])
   const [gestureMappings, setGestureMappings] = useState<GestureMapping[]>([])
@@ -371,6 +374,7 @@ function App() {
       }
       if (data.type === 'gestures' || data.type === 'camera_frame') {
         setHands(data.gestures || [])
+        if (data.type === 'gestures') setDepth(data.depth ?? null)
       }
       if (data.type === 'pose') {
         setBody(data.landmarks ? { pose: data.pose ?? null, landmarks: data.landmarks } : null)
@@ -1024,6 +1028,12 @@ function App() {
                   <div className="metric-row">
                     <span>Body pose</span>
                     <span>{body.pose ? POSE_LABELS[body.pose] ?? body.pose : 'none'}</span>
+                  </div>
+                )}
+                {depth && (
+                  <div className="metric-row">
+                    <span>Hand distance</span>
+                    <span>{describeDepth(depth, hands)}</span>
                   </div>
                 )}
                 <div className="metric-row"><span>Backend</span><span>{wsConnected ? '🟢' : '🔴'}</span></div>

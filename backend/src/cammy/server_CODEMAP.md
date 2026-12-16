@@ -81,6 +81,19 @@ src/cammy/server.py
 }
 ```
 
+With a second camera (`stereo_pipeline.py`) the `gestures` message carries the state of the
+calibration, and each hand both cameras see its position:
+
+```json
+{
+  "type": "gestures",
+  "gestures": [{"type": "open_palm", "hand": "right", "position_cm": [3.1, -4.0, 54.2]}],
+  "depth": {"calibrated": true, "progress": 1.0, "fov_degrees": 66.1, "error_px": 1.8}
+}
+```
+
+`GET /api/status` reports a second camera without a picture as the warning `depth`.
+
 ## Usage
 
 ```python

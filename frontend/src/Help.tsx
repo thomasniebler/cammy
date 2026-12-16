@@ -77,6 +77,16 @@ export default function Help() {
         ]}
       />
 
+      <h2>Two cameras</h2>
+      <p>
+        With a second camera beside the first (<code>camera.second_device_index</code> and{' '}
+        <code>camera.baseline_cm</code>, the distance between the lenses), Cammy works out how
+        far away each hand is. The cameras calibrate themselves: move one hand slowly around the
+        picture, near and far, until "Hand distance" under Metrics reaches 100 % and shows
+        centimetres. If a camera is moved, the calibration starts again by itself. Both cameras
+        must be the same model. Nothing uses the distance yet.
+      </p>
+
       <h2>Commands</h2>
       <p>
         A command is a key press (for example <code>volumeup</code> or <code>ctrl+shift+t</code>),

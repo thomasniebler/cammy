@@ -111,6 +111,9 @@ class DetectedHand:
     landmarks: Optional[List[List[float]]] = None
     # Motion gesture completed in this frame (swipe, grab), in addition to `gesture`
     motion: Optional[GestureType] = None
+    # Where the palm is in space, in cm, seen from the first camera (x right,
+    # y down, z away from it); only with a second camera (stereo_pipeline)
+    position_cm: Optional[List[float]] = None
 
     def to_dict(self) -> Dict[str, Any]:
         result: Dict[str, Any] = {
@@ -121,6 +124,8 @@ class DetectedHand:
         }
         if self.motion is not None:
             result["motion"] = self.motion.value
+        if self.position_cm is not None:
+            result["position_cm"] = self.position_cm
         if self.landmarks:
             xs = [lm[0] for lm in self.landmarks]
             ys = [lm[1] for lm in self.landmarks]

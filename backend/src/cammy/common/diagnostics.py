@@ -37,6 +37,7 @@ def find_problems(
     pointer_can_click: bool,
     websocket_available: bool,
     pose_problem: Optional[Tuple[str, str]] = None,
+    depth_problem: Optional[Tuple[str, str]] = None,
 ) -> List[Problem]:
     """Problems for the given state, most important first.
 
@@ -50,6 +51,8 @@ def find_problems(
         websocket_available: False when live updates cannot be sent
         pose_problem: (what is wrong, how to fix it) when body pose detection is
             switched on but off
+        depth_problem: (what is wrong, how to fix it) when a second camera is
+            configured but gives no hand positions
     """
     problems: List[Problem] = []
 
@@ -78,6 +81,11 @@ def find_problems(
     if pose_problem:
         problems.append(
             Problem("pose_detection", f"Body pose detection is off: {pose_problem[0]}", pose_problem[1])
+        )
+
+    if depth_problem:
+        problems.append(
+            Problem("depth", f"Hand positions in space are off: {depth_problem[0]}", depth_problem[1])
         )
 
     if not websocket_available:

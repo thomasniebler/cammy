@@ -23,7 +23,8 @@ the [quickstart](QUICKSTART.md); every setting is listed in the
 | Motion gestures: swipe in four directions, grab | Works; not yet tried on real hands, thresholds may need tuning |
 | Body poses: both arms up, one arm up, T-pose, leaning | Works; checked on one photo, not on live video |
 | Body movements (as opposed to held poses) | Not built yet |
-| Two cameras, depth, virtual keyboard | Not built yet |
+| Two cameras: where a hand is in space, in cm | Built; checked on simulated cameras only, never on real ones |
+| Gestures that use depth (push, pull), virtual keyboard | Not built yet |
 
 ## Using the pointer
 
@@ -108,6 +109,49 @@ Things to know:
   `detection.pose_enabled = false` switches it off; `performance.pose_fps`
   sets the rate and `detection.pose_hold_ms` the hold time.
 
+## Two cameras: where a hand is in space
+
+With a second camera beside the first, Cammy works out where each hand is in
+space: how far to the right, how far down and how far away from the first
+camera, in centimetres. Nothing uses that position yet; it is shown in the
+**Metrics** card ("Hand distance") and sent with every hand
+(`position_cm`), as the base for depth gestures and the virtual keyboard.
+
+Set it up in `~/.config/cammy/config.json` and restart the backend:
+
+```json
+"camera": { "device_index": 0, "second_device_index": 2, "baseline_cm": 20 }
+```
+
+`baseline_cm` is the distance between the two lenses. Measure it: an error of
+10 % there is an error of 10 % in every distance.
+
+**The cameras calibrate themselves on your hand.** There is no chessboard and
+no setup step. Show one hand to both cameras and move it slowly around the
+picture: left, right, up, down, nearer and further away. "Hand distance" counts
+up to 100 % and then shows centimetres. The calibration also finds the
+cameras' field of view. It is kept in `~/.config/cammy/stereo.json` for the
+next start.
+
+**When a camera is moved**, the hands stop fitting the calibration. Cammy
+notices that within about a second of seeing a hand, drops the calibration and
+starts a new one; move your hand around again.
+
+Things to know:
+
+- **Both cameras must be the same model** at the same resolution, and should
+  look roughly the same way. Different lenses give wrong distances.
+- **A hand needs to be seen by both cameras.** At the edge of one picture it
+  has no position.
+- **Fast movement is less exact.** The two cameras do not take their pictures
+  at the same moment; Cammy corrects for that, but only roughly.
+- **Cost:** the second camera's hands are detected `performance.depth_fps`
+  (default 15) times a second. With simulated cameras on the 4-core test
+  machine hand tracking stayed at 24 frames per second.
+- **Accuracy is not measured on real cameras yet.** With simulated cameras
+  and 1.5 pixels of noise, a hand at 60 cm is placed within about 1 cm. Real
+  hand landmarks are noisier, and differently wrong in each camera.
+
 ## Running commands with gestures
 
 A command is one of three things:
@@ -161,7 +205,7 @@ Open http://localhost:5173 while the backend and the frontend are running.
 | Commands | Create, edit and delete commands |
 | Gesture Mappings | Choose the command for each gesture |
 | Identities | Name the faces Cammy should recognise |
-| Metrics | Frame rates, the current body pose and the time from camera frame to reaction |
+| Metrics | Frame rates, the current body pose, the distance of the hands (with a second camera) and the time from camera frame to reaction |
 | Disable Actions | Switches all gesture control off |
 
 The **Help** tab has a short version of this guide.
@@ -242,6 +286,7 @@ video shows your face and room and is only written when you ask for it.
 | `~/.config/cammy/config.json` | Settings |
 | `~/.config/cammy/commands.json` | Commands and gesture mappings |
 | `~/.config/cammy/gesture_samples.json` | Taught gesture examples |
+| `~/.config/cammy/stereo.json` | Calibration of the two cameras (delete it to calibrate again) |
 | `~/.config/cammy/models/` | MediaPipe model files |
 | `~/.config/cammy/service.env` | Environment for the systemd service |
 

@@ -17,7 +17,7 @@ import json
 import threading
 import time
 from pathlib import Path
-from typing import Optional, Dict, Any, List, Set, Callable
+from typing import Optional, Dict, Any, List, Set, Callable, Tuple
 from dataclasses import dataclass
 import queue
 import uuid
@@ -26,7 +26,7 @@ from .common.logging import setup_logger
 from .common.types import is_valid_identity_name, PipelineResult, DetectedFace, DetectedHand, Action
 from .common.types import MAPPABLE_GESTURES, DetectedPose
 from .common.commands import CommandDef, CommandsManager
-from .common.diagnostics import Problem, find_problems, problems_to_dict
+from .common.diagnostics import STALE_FRAME_S, Problem, find_problems, problems_to_dict
 
 
 logger = setup_logger(__name__)
@@ -261,17 +261,22 @@ class WebSocketServer:
         }
         self.broadcast(data)
 
-    def broadcast_gestures(self, hands: List[DetectedHand]) -> None:
+    def broadcast_gestures(
+        self, hands: List[DetectedHand], depth: Optional[Dict[str, Any]] = None
+    ) -> None:
         """Broadcast hand gestures.
 
         Args:
             hands: List of detected hands
+            depth: State of the two-camera calibration (only with a second camera)
         """
-        data = {
+        data: Dict[str, Any] = {
             "type": "gestures",
             "timestamp": time.time(),
             "gestures": [h.to_dict() for h in hands],
         }
+        if depth is not None:
+            data["depth"] = depth
         self.broadcast(data)
 
     def broadcast_pose(self, pose: Optional[DetectedPose]) -> None:
@@ -324,6 +329,8 @@ class RestAPI:
         self._metrics = None
         self._hand_pipeline = None
         self._pose_pipeline = None
+        self._stereo_pipeline = None
+        self._second_camera = None
 
     def set_dependencies(
         self,
@@ -336,11 +343,15 @@ class RestAPI:
         metrics=None,
         hand_pipeline=None,
         pose_pipeline=None,
+        stereo_pipeline=None,
+        second_camera=None,
     ) -> None:
         """Set dependencies for API endpoints."""
         self._metrics = metrics
         self._hand_pipeline = hand_pipeline
         self._pose_pipeline = pose_pipeline
+        self._stereo_pipeline = stereo_pipeline
+        self._second_camera = second_camera
         self._config_manager = config_manager
         self._identity_store = identity_store
         self._face_pipeline = face_pipeline
@@ -362,7 +373,26 @@ class RestAPI:
             pointer_backend=executor.pointer_backend if executor else None,
             pointer_can_click=executor.pointer_can_click if executor else False,
             websocket_available=WEBSOCKETS_AVAILABLE,
+            depth_problem=self._depth_problem(),
         )
+
+    def _depth_problem(self) -> Optional[Tuple[str, str]]:
+        """Why a configured second camera gives no hand positions (None = it does, or none is configured)."""
+        second = self._second_camera
+        if second is None:
+            return None
+        if self._camera is not None and second.device_index == self._camera.device_index:
+            return (
+                f"the second camera is the same as the first (camera {second.device_index}).",
+                "Set camera.second_device_index to the other camera and restart the backend.",
+            )
+        frame = second.get_latest_frame()
+        if frame is None or time.time() - frame.timestamp > STALE_FRAME_S:
+            return (
+                f"camera {second.device_index} (the second camera) delivers no picture.",
+                "Check camera.second_device_index and that no other program is using that camera.",
+            )
+        return getattr(self._stereo_pipeline, "problem", None)
 
     def create_app(self):
         """Create and configure FastAPI app."""
@@ -805,6 +835,8 @@ class CammyServer:
         metrics=None,
         hand_pipeline=None,
         pose_pipeline=None,
+        stereo_pipeline=None,
+        second_camera=None,
     ) -> None:
         """Set dependencies for servers."""
         self._rest_api.set_dependencies(
@@ -817,6 +849,8 @@ class CammyServer:
             metrics=metrics,
             hand_pipeline=hand_pipeline,
             pose_pipeline=pose_pipeline,
+            stereo_pipeline=stereo_pipeline,
+            second_camera=second_camera,
         )
         # Wire action_executed callback so the executor broadcasts over WS
         if action_executor is not None:
@@ -838,9 +872,11 @@ class CammyServer:
         """Broadcast face detections."""
         self._ws_server.broadcast_faces(faces)
 
-    def broadcast_gestures(self, hands: List[DetectedHand]) -> None:
+    def broadcast_gestures(
+        self, hands: List[DetectedHand], depth: Optional[Dict[str, Any]] = None
+    ) -> None:
         """Broadcast hand gestures."""
-        self._ws_server.broadcast_gestures(hands)
+        self._ws_server.broadcast_gestures(hands, depth)
 
     def broadcast_pose(self, pose: Optional[DetectedPose]) -> None:
         """Broadcast the body pose."""
