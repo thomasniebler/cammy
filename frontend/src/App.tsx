@@ -84,6 +84,11 @@ const GESTURE_EMOJI: Record<string, string> = {
   peace: '✌️',
   pointing: '☝️',
   ok_sign: '👌',
+  swipe_left: '⬅️',
+  swipe_right: '➡️',
+  swipe_up: '⬆️',
+  swipe_down: '⬇️',
+  grab: '🤏',
 }
 
 // ── Blank command template ────────────────────────────────────────────────────

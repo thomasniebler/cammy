@@ -44,6 +44,23 @@ export default function Help() {
         small indicator at the edge of the screen shows it too.
       </p>
 
+      <h2>Motion gestures</h2>
+      <p>
+        These are movements, not hand shapes. They count while you have control of the pointer
+        and do nothing until you choose a command for them under Gesture Mappings.
+      </p>
+      <Table
+        head={['Gesture', 'How']}
+        rows={[
+          ['⬅️ ➡️ ⬆️ ⬇️ Swipe', 'Hold the open hand still, move it quickly in one direction, stop'],
+          ['🤏 Grab', 'Close the open hand to a fist'],
+        ]}
+      />
+      <p>
+        A fist that stays closed gives pointer control back, so open the hand again right after a
+        grab if you want to keep it.
+      </p>
+
       <h2>Commands</h2>
       <p>
         A command is a key press (for example <code>volumeup</code> or <code>ctrl+shift+t</code>),
@@ -58,8 +75,8 @@ export default function Help() {
         layout.
       </p>
       <p>
-        Gestures the pointer uses are marked "in use" there. With the default settings only
-        👍 thumbs up and 👎 thumbs down are free for commands.
+        Gestures the pointer uses are marked "in use" there. With the default settings
+        👍 thumbs up, 👎 thumbs down and the motion gestures are free for commands.
       </p>
 
       <h2>Cards on the main page</h2>

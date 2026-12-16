@@ -20,7 +20,7 @@ the [quickstart](QUICKSTART.md); every setting is listed in the
 | Recognise faces and label them in the picture | Works when the `face` extra is installed; labels only |
 | On-screen indicator of the pointer state | Hyprland/Wayland only |
 | Kill switch from a hotkey or status bar (`cammy-ctl`) | Works |
-| Motion gestures (swipe, grab) | Not built yet |
+| Motion gestures: swipe in four directions, grab | Works; not yet tried on real hands, thresholds may need tuning |
 | Two cameras, depth, virtual keyboard | Not built yet |
 
 ## Using the pointer
@@ -53,6 +53,31 @@ Things to know:
 - To use the pointer without taking control first, set
   `action.require_engage` to `false`.
 
+## Motion gestures
+
+Motion gestures are movements, not hand shapes. They do nothing until you
+choose a command for them in the **Gesture Mappings** card, and like the
+pointer they only count while you have control.
+
+| Gesture | How |
+|---|---|
+| ⬅️ ➡️ ⬆️ ⬇️ Swipe left / right / up / down | Hold the open hand still, move it quickly in one direction, stop |
+| 🤏 Grab | Close the open hand to a fist |
+
+Things to know:
+
+- **Directions are yours**, as with the pointer: a swipe to your right is
+  "swipe right".
+- **A swipe starts from rest and ends inside the picture.** Raising a hand into
+  view, dropping it out of view or moving it slowly is not a swipe. The way back
+  after a swipe is ignored for 0.6 s.
+- **A swipe has to cover 20 % of the picture.** If ordinary movement triggers
+  swipes, raise `detection.swipe_min_distance`; if swipes are missed, lower it.
+- **Grab and giving control back share the fist.** A fist held for 0.3 s gives
+  pointer control back, so open the hand again right after a grab to keep it,
+  or choose another `action.disengage_gesture`.
+- `detection.motion_gestures = false` switches them off.
+
 ## Running commands with gestures
 
 A command is one of three things:
@@ -67,10 +92,11 @@ Create commands in the **Commands** card, then pick one per gesture in the
 **Gesture Mappings** card. "— no action —" removes a mapping. Each command has
 a cooldown, the shortest time between two runs.
 
-Cammy recognises seven gestures: fist, open palm, thumbs up, thumbs down,
-peace, pointing and pinch. The pointer uses five of them, and those are marked
-"in use" in the mappings list. **With the default settings only 👍 thumbs up
-and 👎 thumbs down are free for commands.** To free more:
+Cammy recognises seven hand shapes (fist, open palm, thumbs up, thumbs down,
+peace, pointing and pinch) and five [motion gestures](#motion-gestures). The
+pointer uses five of the shapes, and those are marked "in use" in the mappings
+list. **With the default settings 👍 thumbs up, 👎 thumbs down and the motion
+gestures are free for commands.** To free more:
 
 | To free | Change |
 |---|---|

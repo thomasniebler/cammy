@@ -24,7 +24,8 @@ from .common.pinch import PinchTracker
 from .common.learned_gestures import LearnedGestures
 from .common.queue import ThreadSafeQueue
 from .common.metrics import SystemMetrics, LatencyTracker
-from .common.hand_tracker import HandTracker
+from .common.hand_tracker import HandTracker, palm_center
+from .common.motion import MotionDetector
 from .common.types import (
     DetectedHand,
     GestureType,
@@ -396,6 +397,8 @@ class HandPipeline:
         metrics: Optional[SystemMetrics] = None,
         min_detection_confidence: float = 0.5,
         min_tracking_confidence: float = 0.5,
+        motion_gestures: bool = True,
+        swipe_min_distance: float = 0.2,
     ):
         """Initialize hand pipeline.
 
@@ -406,6 +409,8 @@ class HandPipeline:
             metrics: System metrics
             min_detection_confidence: MediaPipe palm detection confidence
             min_tracking_confidence: MediaPipe landmark tracking confidence
+            motion_gestures: Detect swipes and grabs (common/motion.py)
+            swipe_min_distance: How far a swipe has to travel, as a share of the picture
         """
         self._max_hands = max_hands
         self._min_confidence = min_confidence
@@ -420,6 +425,9 @@ class HandPipeline:
         self._classifier = GestureClassifier(use_builtin=use_builtin_gestures, learned=self.learned)
         self._stabilizer = GestureStabilizer()
         self._tracker = HandTracker()
+        self._motion: Optional[MotionDetector] = (
+            MotionDetector(min_distance=swipe_min_distance) if motion_gestures else None
+        )
         self._held_conf: Dict[str, float] = {}  # last score of each hand's stable gesture
 
         self._pinch = PinchTracker()
@@ -453,15 +461,18 @@ class HandPipeline:
         self._running = False
         logger.info("Hand pipeline stopped")
 
-    def process(self, frame: np.ndarray) -> List[DetectedHand]:
+    def process(self, frame: np.ndarray, now: Optional[float] = None) -> List[DetectedHand]:
         """Process a frame and detect gestures.
 
         Args:
             frame: Image frame (BGR)
+            now: Monotonic time of the frame (default: the current time)
 
         Returns:
             List of detected hands with gestures
         """
+        if now is None:
+            now = time.monotonic()
         with LatencyTracker(self._metrics, "hand_detection"):
             detections = self._detector.detect(frame)
 
@@ -488,6 +499,9 @@ class HandPipeline:
             del self._held_conf[gone]
 
         self._pinch.forget([c[0] for c in classified])
+        motion_detector = getattr(self, "_motion", None)
+        if motion_detector is not None:
+            motion_detector.forget([c[0] for c in classified], now)
         hands = []
         for key, landmarks, hand_type, confidence, raw_gesture, gesture_conf in classified:
             gesture = stable[key]
@@ -520,14 +534,26 @@ class HandPipeline:
             if gesture in MOUSE_GESTURES:
                 threshold = min(threshold, MOUSE_GESTURE_MIN_CONFIDENCE)
 
-            if gesture_conf >= threshold and gesture not in (GestureType.UNKNOWN, GestureType.NONE):
+            known = gesture_conf >= threshold and gesture not in (GestureType.UNKNOWN, GestureType.NONE)
+            # Motion gestures look at the hand over time. A label below the threshold counts
+            # as unknown there too, so a doubtful "open palm" cannot make a swipe.
+            motion = None
+            if motion_detector is not None:
+                motion = motion_detector.update(
+                    key, palm_center(landmarks), gesture if known else GestureType.UNKNOWN, now
+                )
+
+            if known or motion is not None:
+                # A hand that completed a motion is reported even when its shape is unclear
+                # in this very frame (a fast hand blurs)
                 hands.append(
                     DetectedHand(
                         id=key,
-                        gesture=gesture,
+                        gesture=gesture if known else GestureType.UNKNOWN,
                         gesture_confidence=combined_conf,
                         hand_type=hand_type,
                         landmarks=landmarks,
+                        motion=motion,
                     )
                 )
 
@@ -555,6 +581,8 @@ def create_hand_pipeline(
     metrics: Optional[SystemMetrics] = None,
     min_detection_confidence: float = 0.5,
     min_tracking_confidence: float = 0.5,
+    motion_gestures: bool = True,
+    swipe_min_distance: float = 0.2,
 ) -> HandPipeline:
     """Factory to create hand pipeline.
 
@@ -564,6 +592,8 @@ def create_hand_pipeline(
         metrics: Shared system metrics
         min_detection_confidence: MediaPipe palm detection confidence
         min_tracking_confidence: MediaPipe landmark tracking confidence
+        motion_gestures: Detect swipes and grabs
+        swipe_min_distance: How far a swipe has to travel, as a share of the picture
 
     Returns:
         HandPipeline instance
@@ -574,4 +604,6 @@ def create_hand_pipeline(
         metrics=metrics,
         min_detection_confidence=min_detection_confidence,
         min_tracking_confidence=min_tracking_confidence,
+        motion_gestures=motion_gestures,
+        swipe_min_distance=swipe_min_distance,
     )
