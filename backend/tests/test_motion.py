@@ -156,6 +156,10 @@ class TestGrab(unittest.TestCase):
         found, _ = play(MotionDetector(), self._frames(*[OPEN] * 5, FIST, FIST, UNKNOWN, FIST, FIST))
         self.assertEqual(found, [GestureType.GRAB])
 
+    def test_fist_pointing_fist_without_reopening_grabs_once(self):
+        found, _ = play(MotionDetector(), self._frames(*[OPEN] * 5, FIST, FIST, POINTING, POINTING, FIST, FIST))
+        self.assertEqual(found, [GestureType.GRAB])
+
     def test_open_close_open_close_grabs_twice(self):
         found, _ = play(MotionDetector(), self._frames(*[OPEN] * 5, *[FIST] * 5, *[OPEN] * 5, *[FIST] * 5))
         self.assertEqual(found, [GestureType.GRAB, GestureType.GRAB])

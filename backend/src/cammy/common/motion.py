@@ -114,7 +114,9 @@ class MotionDetector:
     def _grab(hand: _Hand, gesture: GestureType, now: float) -> Optional[GestureType]:
         is_fist = gesture == GestureType.FIST
         fired = is_fist and not hand.was_fist and now - hand.last_open <= GRAB_WINDOW_S
-        if gesture == _OPEN:
+        if fired:
+            hand.last_open = -math.inf  # the next grab needs a newly opened hand
+        elif gesture == _OPEN:
             hand.last_open = now
         if gesture not in _BLURRED:  # an unknown frame between fist frames is still the same fist
             hand.was_fist = is_fist
