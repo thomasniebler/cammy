@@ -14,16 +14,28 @@ tasks:
       - install-frontend
 
   install-backend:
-    desc: Install backend dependencies (includes dev extras)
+    desc: Install the backend with hand detection, web API and actions, and fetch the hand model
     dir: backend
     cmds:
-      - uv sync --extra dev
+      - uv sync --extra dev --extra hand --extra server --extra action
+      - task: download-models
 
-  install-frontend:
-    desc: Install frontend dependencies
-    dir: frontend
+  install-face:
+    desc: Also install face recognition (large download, TensorFlow)
+    dir: backend
     cmds:
-      - npm install
+      - uv sync --extra dev --extra hand --extra server --extra action --extra face
+
+  download-models:
+    desc: Download the MediaPipe hand and face models to ~/.config/cammy/models (skipped if present)
+    vars:
+      BASE: https://storage.googleapis.com/mediapipe-models
+    cmds:
+      - curl -L --fail --create-dirs -o "$HOME/.config/cammy/models/hand_landmarker.task" {{.BASE}}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+      - curl -L --fail --create-dirs -o "$HOME/.config/cammy/models/face_detector.tflite" {{.BASE}}/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite
+    status:
+      - test -s "$HOME/.config/cammy/models/hand_landmarker.task"
+      - test -s "$HOME/.config/cammy/models/face_detector.tflite"
 
   # Development
   dev:
@@ -36,7 +48,7 @@ tasks:
     desc: Start backend server
     dir: backend
     cmds:
-      - uv run python -m cammy.main
+      - uv run --extra hand --extra server --extra action python -m cammy.main
 
   dev-frontend:
     desc: Start frontend dev server
@@ -80,7 +92,7 @@ tasks:
     desc: Run backend tests
     dir: backend
     cmds:
-      - uv run pytest tests/ -v
+      - uv run --extra dev --extra hand --extra server pytest tests/ -v
 
   test-frontend:
     desc: Run frontend tests (vitest; run install-frontend first)
@@ -92,14 +104,14 @@ tasks:
     desc: Run tests with coverage
     dir: backend
     cmds:
-      - uv run pytest tests/ --cov=src/cammy --cov-report=html
+      - uv run --extra dev --extra hand --extra server pytest tests/ --cov=src/cammy --cov-report=html
 
   # Linting
   lint:
     desc: Lint backend with ruff
     dir: backend
     cmds:
-      - uv run ruff check src/
+      - uv run --extra dev ruff check src/
 
   # Cleanup
   clean:

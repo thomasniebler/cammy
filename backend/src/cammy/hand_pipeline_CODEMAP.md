@@ -106,6 +106,11 @@ GestureClassifier
 
 - Hand detection latency
 
+## Why detection is off
+
+`HandDetector.problem` / `HandPipeline.problem` is `(what is wrong, how to fix it)` when no hands
+can be detected (mediapipe missing, model file missing, init failed), else `None`.
+
 ## Hand identity
 
 `common/hand_tracker.py` (`HandTracker`) gives every physical hand an id (`hand-1`, ...) by

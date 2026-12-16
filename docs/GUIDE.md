@@ -1,0 +1,191 @@
+# Cammy guide
+
+Cammy watches your hand through a webcam. Your index finger moves the mouse
+pointer, a pinch clicks and drags, and other gestures run commands you choose.
+A web page shows the camera picture and lets you configure everything.
+
+This guide says what Cammy can do and how to use it. To install it, start with
+the [quickstart](QUICKSTART.md); every setting is listed in the
+[configuration reference](CONFIGURATION.md).
+
+## What works today
+
+| Feature | Status |
+|---|---|
+| Move the mouse pointer with the index finger | Works on Hyprland; on X11 through pyautogui |
+| Click and drag with a pinch | Works, needs `ydotoold` on Hyprland |
+| Scroll with the peace gesture | Works, needs `ydotoold` on Hyprland |
+| Run a command on a gesture (key press, shell command, web request) | Works |
+| Teach your own examples of a gesture | Works |
+| Recognise faces and label them in the picture | Works when the `face` extra is installed; labels only |
+| On-screen indicator of the pointer state | Hyprland/Wayland only |
+| Kill switch from a hotkey or status bar (`cammy-ctl`) | Works |
+| Motion gestures (swipe, grab) | Not built yet |
+| Two cameras, depth, virtual keyboard | Not built yet |
+
+## Using the pointer
+
+The pointer only reacts after you take control. Normal hand movement in front
+of the camera does nothing until then.
+
+| Gesture | What happens |
+|---|---|
+| 🖐 Open palm, held 0.5 s | Take control of the pointer |
+| ☝️ Pointing | The pointer follows your index fingertip |
+| 👌 Pinch (thumb tip to index tip) | Short pinch: left click. Held pinch: drag |
+| ✌️ Peace, moved up or down | Scroll |
+| ✊ Fist, held 0.3 s | Give control back |
+| No hand in view for 3 s | Control is given back automatically |
+
+Things to know:
+
+- **The picture is mirrored.** Moving your hand to the right moves the pointer
+  to the right.
+- **The outer 12 % of the picture is unused**, because hands are tracked badly
+  at the edge. You reach the screen edges from inside the picture.
+- **One hand drives the pointer.** With two hands in view, the other hand does
+  not move it.
+- **Absolute or relative.** By default the pointer is where your finger is in
+  the picture. With `action.pointer_mode = "relative"` it moves like a
+  touchpad: slow movement is precise, fast movement covers the screen.
+- **Several monitors.** The Screen list on the web page chooses whether the
+  picture maps onto the focused monitor, one named monitor, or all of them.
+- To use the pointer without taking control first, set
+  `action.require_engage` to `false`.
+
+## Running commands with gestures
+
+A command is one of three things:
+
+| Type | What it does | Fields |
+|---|---|---|
+| `keypress` | Presses a key or a combination | `key` (`volumeup`, `ctrl+shift+t`), `count` |
+| `shell` | Runs a shell command | `command` (`notify-send hi`) |
+| `webhook` | Sends a web request | `url`, `method`, `body` |
+
+Create commands in the **Commands** card, then pick one per gesture in the
+**Gesture Mappings** card. "— no action —" removes a mapping. Each command has
+a cooldown, the shortest time between two runs.
+
+Cammy recognises seven gestures: fist, open palm, thumbs up, thumbs down,
+peace, pointing and pinch. The pointer uses five of them, and those are marked
+"in use" in the mappings list. **With the default settings only 👍 thumbs up
+and 👎 thumbs down are free for commands.** To free more:
+
+| To free | Change |
+|---|---|
+| ✌️ Peace | `action.scroll_gesture` to `""` (no scrolling) |
+| 🖐 Open palm and ✊ fist | `action.require_engage` to `false`, or other `engage_gesture` / `disengage_gesture` |
+
+Key presses go through `ydotool` when `ydotoold` runs, otherwise through
+pyautogui (X11 only). Letter keys follow a US keyboard layout, so `z` and `y`
+are swapped on a German layout; media, volume, function and arrow keys are not
+affected. When a key could not be sent, the Last Action card says "Not sent".
+
+## The web page
+
+Open http://localhost:5173 while the backend and the frontend are running.
+
+| Card | What it is for |
+|---|---|
+| Camera picture | Live picture with detected hands, faces and the pointer track |
+| Not working | Appears only when something is missing; says what and how to fix it |
+| Camera / Screen | Which camera to use and which monitor the pointer covers |
+| Teach gestures | Record your own examples when a gesture is recognised badly |
+| Last Action | The command that ran last and its cooldown |
+| Commands | Create, edit and delete commands |
+| Gesture Mappings | Choose the command for each gesture |
+| Identities | Name the faces Cammy should recognise |
+| Metrics | Frame rates and the time from camera frame to reaction |
+| Disable Actions | Switches all gesture control off |
+
+The **Help** tab has a short version of this guide.
+
+## Teaching gestures
+
+When a gesture is recognised badly for your hand or camera angle, record your
+own examples: choose the gesture in the **Teach gestures** card, hold it in
+front of the camera and press **Record 2 s**, moving the hand a little.
+
+Cammy uses your examples instead of its built-in rules once at least two
+gestures have 10 or more frames each. "No gesture (relaxed hand)" teaches what
+should not count as a gesture. Examples are stored in
+`~/.config/cammy/gesture_samples.json`.
+
+## Faces
+
+With the `face` extra installed (`task install-face`), Cammy detects faces and
+labels the ones you enrolled in the **Identities** card. Recognition runs in a
+separate low-priority process so it does not slow hand tracking down.
+
+Identities are labels only: no gesture or command depends on who is in the
+picture.
+
+## Switching it off quickly
+
+`cammy-ctl` controls a running backend from a shell, a hotkey or a status bar.
+
+| Command | What it does |
+|---|---|
+| `cammy-ctl disable` | Kill switch: releases a held mouse button, drops pointer control, ignores gestures |
+| `cammy-ctl enable` / `toggle` | Turn gesture control back on / flip it |
+| `cammy-ctl status` | Print the state |
+| `cammy-ctl stop` | Disable, then stop the backend |
+| `cammy-ctl waybar` | One JSON line for a waybar module |
+
+`deploy/install.sh` installs a systemd user service and prints Hyprland key
+binds and a waybar module; see
+[Running as a service](CONFIGURATION.md#running-as-a-service-and-the-kill-switch).
+
+## When something does not work
+
+The web page shows a **Not working** card with the cause and the fix. The same
+lines are in the backend log at start-up. The usual causes:
+
+| What you see | Cause | Fix |
+|---|---|---|
+| "The backend does not answer." | Backend not running, or installed without the web API | `task dev-backend`; if it runs, `task install-backend` |
+| "Camera N delivers no picture." | Wrong camera, or another program uses it | Choose another camera in the list; close video calls |
+| "Hand detection is off: the model file … is missing." | The MediaPipe model was not downloaded | `task download-models` |
+| "Hand detection is off: the 'mediapipe' package is not installed." | Backend installed without the `hand` extra | `task install-backend` |
+| "The pointer moves but cannot click or scroll." | `ydotoold` is not running | Start `ydotoold` |
+| "Key presses cannot be sent" | Neither `ydotoold` nor pyautogui | Start `ydotoold` |
+| A gesture does nothing | It is "in use" by the pointer, or actions are disabled | See [Running commands](#running-commands-with-gestures); `cammy-ctl status` |
+| Pointer is jittery or lags | Tracker constants do not fit your camera | Record a run and tune it, see below |
+
+`GET /api/status` returns the same list as JSON.
+
+## Tuning the pointer
+
+Set `CAMMY_POINTER_LOG=/path/run.csv` before starting the backend to record the
+fingertip samples of a session. Then:
+
+```bash
+task tune-pointer -- /path/run.csv --write-config
+```
+
+The tool replays the recording through the tracker, searches for constants
+with less jitter and lag, and writes them to `action.tracker` in the config.
+`CAMMY_RECORD_VIDEO=1` also records the camera frames next to the CSV; the
+video shows your face and room and is only written when you ask for it.
+
+## Where things are stored
+
+| Path | Content |
+|---|---|
+| `~/.config/cammy/config.json` | Settings |
+| `~/.config/cammy/commands.json` | Commands and gesture mappings |
+| `~/.config/cammy/gesture_samples.json` | Taught gesture examples |
+| `~/.config/cammy/models/` | MediaPipe model files |
+| `~/.config/cammy/service.env` | Environment for the systemd service |
+
+## How it is built
+
+```
+Webcam ─▶ camera_capture ─┬─▶ hand_pipeline ─▶ action_executor ─▶ pointer, keys, commands
+                          └─▶ face_process (own process) ─▶ labels
+                                   │
+              server (REST on 50800, WebSocket on 50765) ◀─▶ web page (5173)
+```
+
+Each backend module has a `*_CODEMAP.md` next to it in `backend/src/cammy/`.

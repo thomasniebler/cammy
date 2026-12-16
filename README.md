@@ -5,29 +5,33 @@ Gestures trigger fully customisable commands — keypress, shell scripts, or web
 
 ---
 
-## Features
+## What it does
 
-- **Face detection & recognition** via MediaPipe + DeepFace (ArcFace)
-- **Hand gesture recognition** — 7 gesture types, classified from 21-point MediaPipe landmarks
-- **Custom commands** — create keypress, shell, or webhook actions and assign them to any gesture
-- **Cooldown UI** — see the last triggered command and a live countdown bar before the next trigger is accepted
-- **Live MJPEG camera stream** in the browser with detection overlays
-- **WebSocket** real-time event streaming (faces, gestures, action_executed)
-- **REST API** (FastAPI) for full configuration
+- **Mouse pointer by hand**: the index finger moves the pointer, a pinch clicks and drags, the peace gesture scrolls
+- **Commands on gestures**: key presses, shell commands or web requests, assigned per gesture in the web UI
+- **Teachable gestures**: record your own examples when a gesture is recognised badly
+- **Face labels** (optional): enrolled faces are named in the camera picture
+- **Kill switch**: `cammy-ctl disable` from a hotkey or status bar
+
+Built for Hyprland/Wayland (pointer through the Hyprland socket, clicks and keys through `ydotool`); on X11 it falls back to pyautogui.
+
+**Documentation:** [Guide](docs/GUIDE.md) (what it can do and how to use it) · [Quickstart](docs/QUICKSTART.md) · [Configuration](docs/CONFIGURATION.md)
 
 ---
 
-## Gesture → Action mapping
+## Gestures
 
-| Gesture | Default action |
-|---------|---------------|
-| ✊ Fist | Pause |
-| ✋ Open Palm | Play |
-| 👍 Thumbs Up | Volume Up |
-| 👎 Thumbs Down | Volume Down |
-| ✌️ Peace | Next Track |
+The pointer only reacts after you take control with an open palm.
 
-All mappings are configurable in the UI.
+| Gesture | What happens |
+|---------|--------------|
+| 🖐 Open palm, held | Take control of the pointer |
+| ☝️ Pointing | Move the pointer |
+| 👌 Pinch | Click (short) or drag (held) |
+| ✌️ Peace, moved up/down | Scroll |
+| ✊ Fist, held | Give control back |
+| 👍 Thumbs up | Volume up (command, changeable) |
+| 👎 Thumbs down | Volume down (command, changeable) |
 
 ---
 
@@ -35,42 +39,42 @@ All mappings are configurable in the UI.
 
 ### Prerequisites
 
-- Python ≥ 3.11 with [uv](https://github.com/astral-sh/uv)
+- Python ≥ 3.10 with [uv](https://github.com/astral-sh/uv)
 - Node.js ≥ 18
-- [Task](https://taskfile.dev) (optional but recommended)
+- [Task](https://taskfile.dev)
 - A webcam
+- For clicks and key presses on Wayland: `ydotool` with a running `ydotoold`
 
 ### Install & run
 
 ```bash
-# Clone
 git clone https://github.com/thomasniebler/cammy.git
 cd cammy
 
-# Backend
-task backend:install   # uv sync
-task backend:run       # python -m cammy.main
-
-# Frontend (separate terminal)
-task frontend:install  # npm install
-task frontend:dev      # vite dev server on :5173
+task install        # backend with hand detection and web API, hand model, frontend
+task dev-backend    # terminal 1
+task dev-frontend   # terminal 2
 ```
 
-Then open **http://localhost:5173**.
+Then open **http://localhost:5173**. If the page stays empty, its "Not working" card and the
+backend log say what is missing.
 
 ### Without Task
 
 ```bash
-# Backend
 cd backend
-uv sync
-uv run python -m cammy.main
+uv sync --extra dev --extra hand --extra server --extra action
+curl -L --create-dirs -o ~/.config/cammy/models/hand_landmarker.task \
+  https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+uv run --extra hand --extra server --extra action python -m cammy.main
 
-# Frontend
+# second terminal
 cd frontend
 npm install
 npm run dev
 ```
+
+A plain `uv sync` installs neither hand detection nor the web API.
 
 ---
 
@@ -86,7 +90,7 @@ Backend (Python)
   ├── camera_capture.py   Webcam frames (OpenCV)
   ├── face_pipeline.py    Face detection + recognition (MediaPipe + DeepFace)
   ├── hand_pipeline.py    Hand gesture classification (MediaPipe Tasks API)
-  ├── action_executor.py  Command dispatch (keypress / shell / webhook)
+  ├── action_executor.py  Pointer control and command dispatch (keypress / shell / webhook)
   ├── server.py           FastAPI REST + WebSocket server
   └── common/
         ├── commands.py   CommandDef + CommandsManager (persisted to ~/.config/cammy/commands.json)
@@ -122,6 +126,9 @@ Each command has a **cooldown (ms)** — the minimum time between two consecutiv
 | POST | `/api/gestures/mapping` | Set a gesture→command mapping |
 | GET | `/api/identities` | List enrolled face identities |
 | DELETE | `/api/identities/{name}` | Delete a face identity |
+| DELETE | `/api/gestures/mapping/{gesture}` | Remove a mapping |
+| GET | `/api/status` | What is not working, and how to fix it |
+| GET/POST | `/api/action/status`, `/api/action/enable`, `/api/action/disable` | Kill switch |
 | GET | `/api/config` | Get configuration |
 | POST | `/api/config` | Update configuration |
 | GET | `/api/video/stream` | MJPEG camera stream |
@@ -132,45 +139,29 @@ Each command has a **cooldown (ms)** — the minimum time between two consecutiv
 
 Config file: `~/.config/cammy/config.json`
 
-```json
-{
-  "performance": { "tier": "auto", "target_fps": 30 },
-  "detection":   { "gesture_confidence_threshold": 0.7, "max_hands": 2, "max_faces": 5 },
-  "action":      { "cooldown_ms": 1000, "enabled": true },
-  "server":      { "host": "127.0.0.1", "port": 50765 },
-  "camera":      { "device_index": 0 }
-}
-```
+All settings and their defaults are in [docs/CONFIGURATION.md](docs/CONFIGURATION.md); commands and gesture mappings are in `~/.config/cammy/commands.json`.
 
 ---
 
 ## Development
 
 ```bash
-# Run tests
-task backend:test       # pytest (75 tests)
-
-# Lint
-task backend:lint       # ruff check
-
-# Format
-task backend:format     # ruff format
+task test    # backend (pytest) and frontend (vitest)
+task lint    # ruff check
 ```
 
 ---
 
 ## Dependencies
 
-| Package | Purpose | Required |
-|---------|---------|---------|
-| `mediapipe` | Face + hand detection (Tasks API) | Yes |
-| `opencv-python` | Camera capture | Yes |
-| `numpy<2` | Array processing (mediapipe constraint) | Yes |
-| `fastapi` + `uvicorn` | REST API | Yes |
-| `websockets` | WebSocket server | Yes |
-| `deepface` | Face recognition | Optional |
-| `pyautogui` | Keypress actions | Optional |
-| `requests` | Webhook actions | Optional |
+| Extra | Packages | Needed for |
+|-------|----------|------------|
+| (core) | `numpy<2`, `opencv-python` | Camera capture |
+| `hand` | `mediapipe` | Hand detection (the main function) |
+| `server` | `fastapi`, `uvicorn`, `websockets` | Web UI |
+| `action` | `pyautogui`, `requests` | Pointer and keys on X11, webhooks |
+| `face` | `deepface`, `tf-keras` | Face recognition (large) |
+| `dev` | `pytest`, `ruff`, `httpx` | Tests and linting |
 
 ---
 

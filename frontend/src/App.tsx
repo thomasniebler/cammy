@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useWebSocket } from './hooks/useWebSocket'
+import Help from './Help'
+import { StatusCard, noPicture, useBackendStatus } from './Status'
 import TeachGestures from './TeachGestures'
 import {
   applyPointerDebug,
@@ -82,39 +84,6 @@ const GESTURE_EMOJI: Record<string, string> = {
   peace: '✌️',
   pointing: '☝️',
   ok_sign: '👌',
-}
-
-const DOCS_QUICKSTART = [
-  { type: 'h1', content: 'Quickstart Guide' },
-  { type: 'h2', content: 'Starting Backend' },
-  { type: 'code', content: 'task backend:run' },
-  { type: 'h2', content: 'Starting Frontend' },
-  { type: 'code', content: 'task frontend:dev' },
-  { type: 'p', content: 'Then open http://localhost:5173' },
-  { type: 'h2', content: 'Default Gestures' },
-  { type: 'li', content: '✊ Fist = Pause' },
-  { type: 'li', content: '✋ Open Palm = Play' },
-  { type: 'li', content: '👍 Thumbs Up = Volume up' },
-  { type: 'li', content: '👎 Thumbs Down = Volume down' },
-  { type: 'li', content: '✌️ Peace = Next track' },
-  { type: 'h2', content: 'Custom Commands' },
-  { type: 'li', content: 'Add commands in the Commands panel' },
-  { type: 'li', content: 'Types: keypress, shell, webhook' },
-  { type: 'li', content: 'Assign any command to any gesture' },
-]
-
-function renderDoc(doc: typeof DOCS_QUICKSTART) {
-  return doc.map((item, i) => {
-    switch (item.type) {
-      case 'h1': return <h1 key={i}>{item.content}</h1>
-      case 'h2': return <h2 key={i}>{item.content}</h2>
-      case 'h3': return <h3 key={i}>{item.content}</h3>
-      case 'li': return <li key={i}>{item.content}</li>
-      case 'p': return <p key={i}>{item.content}</p>
-      case 'code': return <code key={i}>{item.content}</code>
-      default: return null
-    }
-  })
 }
 
 // ── Blank command template ────────────────────────────────────────────────────
@@ -362,6 +331,19 @@ function App() {
   const [isNewCmd, setIsNewCmd] = useState(false)
 
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null)
+
+  // What the backend says is not working; the MJPEG <img> does not reconnect by
+  // itself, so reload it when the backend or the camera comes back.
+  const backendStatus = useBackendStatus()
+  const pictureMissing = noPicture(backendStatus)
+  const pictureWasMissing = useRef(false)
+  useEffect(() => {
+    if (pictureWasMissing.current && !pictureMissing) {
+      setStreamKey(k => k + 1)
+      fetchCameras()
+    }
+    pictureWasMissing.current = pictureMissing
+  }, [pictureMissing])
 
   const wsUrl = `${window.location.protocol.replace('http', 'ws')}//${window.location.host}/ws`
   const { lastMessage, wsConnected } = useWebSocket(wsUrl)
@@ -805,7 +787,11 @@ function App() {
           <div className="card camera-container" style={{ aspectRatio: `${frameSize.width} / ${frameSize.height}` }}>
             <img ref={streamImgRef} key={streamKey} src={`/api/video/stream?k=${streamKey}`} alt="Camera feed" />
             <canvas ref={overlayCanvasRef} className="camera-overlay" />
+            {noPicture(backendStatus) && (
+              <div className="camera-empty">No camera picture. See "Not working" below.</div>
+            )}
           </div>
+          <StatusCard status={backendStatus} />
           <div className="card camera-select">
             <label htmlFor="camera-select">Camera</label>
             <select
@@ -1055,9 +1041,7 @@ function App() {
 
       {activeTab === 'overview' && (
         <div className="doc-content">
-          <div className="card">
-            <ul>{renderDoc(DOCS_QUICKSTART)}</ul>
-          </div>
+          <Help />
           <div className="card">
             <button className="button button-secondary" onClick={() => setActiveTab('main')}>
               Back to Main

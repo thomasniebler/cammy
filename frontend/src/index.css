@@ -495,3 +495,31 @@ header h1 {
 .debug-legend { margin-left: 0.4rem; white-space: nowrap; }
 
 .mapping-reserved { display: block; color: #f59e0b; font-size: 0.72rem; }
+
+/* ── Status: what is not working ── */
+.status-card { border-left: 4px solid #ef4444; }
+.status-card h2 { font-size: 1rem; margin-bottom: 0.75rem; }
+.status-card ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.75rem; }
+.status-card li { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.9rem; }
+.status-card li strong { color: #b91c1c; }
+.status-card li.status-warning strong { color: #b45309; }
+.status-card li span { color: #4b5563; }
+
+.camera-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  text-align: center;
+  color: #e5e7eb;
+  background: #1f2937;
+}
+
+/* ── Help ── */
+.help p { margin: 0.5rem 0; line-height: 1.5; }
+.help code { display: inline; padding: 0.1rem 0.35rem; }
+.help-table { width: 100%; border-collapse: collapse; margin: 0.5rem 0 1rem; font-size: 0.9rem; }
+.help-table th, .help-table td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+.help-table th { color: #6b7280; font-weight: 600; }

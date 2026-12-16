@@ -1,0 +1,88 @@
+// In-app help: what Cammy does and how to use it. The full guide is docs/GUIDE.md.
+
+type Row = [string, string]
+
+function Table({ head, rows }: { head: Row; rows: Row[] }) {
+  return (
+    <table className="help-table">
+      <thead>
+        <tr><th>{head[0]}</th><th>{head[1]}</th></tr>
+      </thead>
+      <tbody>
+        {rows.map(([a, b]) => (
+          <tr key={a}><td>{a}</td><td>{b}</td></tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+export default function Help() {
+  return (
+    <div className="card help">
+      <h1>What Cammy does</h1>
+      <p>
+        Cammy watches your hand through a webcam. Your index finger moves the mouse pointer,
+        a pinch clicks and drags, and other gestures run commands you choose.
+      </p>
+
+      <h2>Mouse pointer</h2>
+      <p>The pointer only reacts after you take control, so normal hand movement does nothing.</p>
+      <Table
+        head={['Gesture', 'What happens']}
+        rows={[
+          ['🖐 Open palm, held 0.5 s', 'Take control of the pointer'],
+          ['☝️ Pointing', 'The pointer follows your index fingertip'],
+          ['👌 Pinch (thumb tip to index tip)', 'Short pinch: left click. Held pinch: drag'],
+          ['✌️ Peace, moved up or down', 'Scroll'],
+          ['✊ Fist, held', 'Give control back'],
+          ['Hand out of view for 3 s', 'Control is given back automatically'],
+        ]}
+      />
+      <p>
+        The "Pointer control" row under Metrics shows whether control is taken; on Hyprland a
+        small indicator at the edge of the screen shows it too.
+      </p>
+
+      <h2>Commands</h2>
+      <p>
+        A command is a key press (for example <code>volumeup</code> or <code>ctrl+shift+t</code>),
+        a shell command or a web request. Create commands in the Commands card, then choose one
+        per gesture in the Gesture Mappings card.
+      </p>
+      <p>
+        Gestures the pointer uses are marked "in use" there. With the default settings only
+        👍 thumbs up and 👎 thumbs down are free for commands.
+      </p>
+
+      <h2>Cards on the main page</h2>
+      <Table
+        head={['Card', 'What it is for']}
+        rows={[
+          ['Camera picture', 'Live picture with detected hands, faces and the pointer track'],
+          ['Camera / Screen', 'Which camera to use and which monitor the pointer covers'],
+          ['Teach gestures', 'Record your own examples when a gesture is recognised badly'],
+          ['Last Action', 'The command that ran last and its cooldown'],
+          ['Commands', 'Create, edit and delete commands'],
+          ['Gesture Mappings', 'Choose the command for each gesture'],
+          ['Identities', 'Name the faces Cammy should recognise (labels only)'],
+          ['Metrics', 'Frame rates and reaction time'],
+          ['Disable Actions', 'Switch all gesture control off; same as `cammy-ctl disable`'],
+        ]}
+      />
+
+      <h2>When nothing happens</h2>
+      <p>
+        A red "Not working" card at the top of the main page lists what is missing and how to fix
+        it. No card and still no reaction: check that "Disable Actions" has not been pressed and
+        that the hand is fully inside the picture.
+      </p>
+
+      <h2>More</h2>
+      <p>
+        The guide in <code>docs/GUIDE.md</code> covers installation, every setting, running Cammy
+        as a service and the <code>cammy-ctl</code> kill switch.
+      </p>
+    </div>
+  )
+}
