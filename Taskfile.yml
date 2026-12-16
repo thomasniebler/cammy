@@ -37,6 +37,12 @@ tasks:
       - test -s "$HOME/.config/cammy/models/hand_landmarker.task"
       - test -s "$HOME/.config/cammy/models/face_detector.tflite"
 
+  install-frontend:
+    desc: Install frontend dependencies
+    dir: frontend
+    cmds:
+      - npm install
+
   # Development
   dev:
     desc: Start backend and frontend dev servers (in parallel)
