@@ -28,7 +28,7 @@ def palm_center(landmarks: Sequence[Sequence[float]]) -> Optional[Tuple[float, f
 
 
 class HandTracker:
-    """Nearest-neighbour tracker handing out one id per physical hand."""
+    """Palm-distance tracker handing out one id per physical hand."""
 
     def __init__(self, max_distance: float = 0.25, hold_frames: int = 5):
         """
@@ -57,20 +57,34 @@ class HandTracker:
         centers = [palm_center(lm) for lm in hands]
         ids: List[Optional[str]] = [None] * len(hands)
 
-        # Closest pairs first; each track and each detection is used once
-        pairs = sorted(
-            (math.dist(center, track[0]), track_id, i)
-            for i, center in enumerate(centers)
-            if center is not None
-            for track_id, track in self._tracks.items()
-        )
-        taken = set()
-        for distance, track_id, i in pairs:
-            if distance > self._max_distance:
-                break
-            if ids[i] is None and track_id not in taken:
-                ids[i] = track_id
-                taken.add(track_id)
+        # Decide all hands together: keep as many known hands as possible,
+        # then prefer the smallest total movement. Matching closest pairs one
+        # at a time can hand a hand's id to its neighbour when both move the
+        # same way. Hand counts are tiny, so trying every pairing is cheap.
+        tracks = list(self._tracks.items())
+
+        def best(i: int, used: frozenset):
+            """(matches, -total distance, {detection: track id}) from hand i on."""
+            if i == len(centers):
+                return 0, 0.0, {}
+            result = best(i + 1, used)  # leave hand i unmatched
+            center = centers[i]
+            if center is None:
+                return result
+            for track_id, track in tracks:
+                if track_id in used:
+                    continue
+                distance = math.dist(center, track[0])
+                if distance > self._max_distance:
+                    continue
+                count, cost, chosen = best(i + 1, used | {track_id})
+                candidate = (count + 1, cost - distance, {**chosen, i: track_id})
+                if candidate[:2] > result[:2]:
+                    result = candidate
+            return result
+
+        for i, track_id in best(0, frozenset())[2].items():
+            ids[i] = track_id
 
         for i, center in enumerate(centers):
             if ids[i] is None:

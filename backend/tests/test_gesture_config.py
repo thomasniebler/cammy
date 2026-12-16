@@ -83,6 +83,12 @@ class TestHandTracker(unittest.TestCase):
         self.assertEqual(ids[0], first)
         self.assertNotEqual(ids[1], first)
 
+    def test_two_hands_moving_the_same_way_keep_their_ids(self):
+        """The left hand lands nearer to the right hand's old place than to its own."""
+        t = HandTracker()
+        a, b = t.assign([hand_at(0.20, 0.5), hand_at(0.40, 0.5)])
+        self.assertEqual(t.assign([hand_at(0.32, 0.5), hand_at(0.50, 0.5)]), [a, b])
+
 
 class TestPipelineHandIds(unittest.TestCase):
     def _pipeline(self, frames):
