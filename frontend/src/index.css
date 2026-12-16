@@ -493,3 +493,5 @@ header h1 {
 .teach-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.2rem 0; }
 .debug-toggle { display: block; font-size: 0.85rem; margin-top: 0.5rem; }
 .debug-legend { margin-left: 0.4rem; white-space: nowrap; }
+
+.mapping-reserved { display: block; color: #f59e0b; font-size: 0.72rem; }

@@ -24,6 +24,7 @@ from .common.pinch import PinchTracker
 from .common.learned_gestures import LearnedGestures
 from .common.queue import ThreadSafeQueue
 from .common.metrics import SystemMetrics, LatencyTracker
+from .common.hand_tracker import HandTracker
 from .common.types import (
     DetectedHand,
     GestureType,
@@ -406,6 +407,7 @@ class HandPipeline:
         self.learned = LearnedGestures()
         self._classifier = GestureClassifier(use_builtin=use_builtin_gestures, learned=self.learned)
         self._stabilizer = GestureStabilizer()
+        self._tracker = HandTracker()
         self._held_conf: Dict[str, float] = {}  # last score of each hand's stable gesture
 
         self._pinch = PinchTracker()
@@ -457,15 +459,15 @@ class HandPipeline:
 
         # Classify every hand first, then debounce the labels across frames
         classified = []
-        for slot, det in enumerate(detections[: self._max_hands]):
+        detections = detections[: self._max_hands]
+        # One id per physical hand, kept while it stays in view. MediaPipe's
+        # left/right label can flip between frames, so it is not used as identity.
+        track_ids = self._tracker.assign([det.get("landmarks", []) for det in detections])
+        for key, det in zip(track_ids, detections):
             landmarks = det.get("landmarks", [])
             hand_type = det.get("hand_type", HandType.UNKNOWN)
             confidence = det.get("confidence", 1.0)
             gesture, gesture_conf = self._classifier.classify(landmarks, hand_type)
-            # One hand of each type; fall back to the slot if both read the same
-            key = hand_type.value
-            if any(c[0] == key for c in classified):
-                key = f"{key}#{slot}"
             classified.append((key, landmarks, hand_type, confidence, gesture, gesture_conf))
 
         stable = self._stabilizer.update({c[0]: c[4] for c in classified})
@@ -509,6 +511,7 @@ class HandPipeline:
             if gesture_conf >= threshold and gesture not in (GestureType.UNKNOWN, GestureType.NONE):
                 hands.append(
                     DetectedHand(
+                        id=key,
                         gesture=gesture,
                         gesture_confidence=combined_conf,
                         hand_type=hand_type,

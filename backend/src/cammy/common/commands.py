@@ -77,14 +77,13 @@ class CommandsManager:
                     k: CommandDef(name=k, **{kk: vv for kk, vv in v.items() if kk != "name"})
                     for k, v in data.get("commands", {}).items()
                 }
+                # Defaults only fill in a section the file does not have at all:
+                # a command or mapping the user deleted must stay deleted.
+                if "commands" not in data:
+                    self._commands = {
+                        name: CommandDef(name=name, **cmd) for name, cmd in DEFAULT_COMMANDS.items()
+                    }
                 self._gesture_mappings = data.get("gesture_mappings", dict(DEFAULT_GESTURE_MAPPINGS))
-                # Merge any missing built-in defaults non-destructively
-                for name, cmd in DEFAULT_COMMANDS.items():
-                    if name not in self._commands:
-                        self._commands[name] = CommandDef(name=name, **cmd)
-                for gesture, action in DEFAULT_GESTURE_MAPPINGS.items():
-                    if gesture not in self._gesture_mappings:
-                        self._gesture_mappings[gesture] = action
                 logger.info(f"Commands loaded from {self._file}")
                 return
             except Exception as e:

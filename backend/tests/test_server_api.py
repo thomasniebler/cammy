@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from cammy.camera_capture import CameraCapture, CameraFrame, CameraInfo
+from cammy.common.hand_tracker import HandTracker
 from cammy.common.types import (
     DetectedHand,
     GestureType,
@@ -291,6 +292,7 @@ class TestMouseGestureThreshold(unittest.TestCase):
         p = HandPipeline.__new__(HandPipeline)
         p._detector, p._classifier = Det(), Cls()
         p._stabilizer = GestureStabilizer()
+        p._tracker = HandTracker()
         p._held_conf = {}
 
         p._pinch = PinchTracker()

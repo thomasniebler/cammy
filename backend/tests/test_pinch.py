@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 from cammy import action_executor as ae
 from cammy.action_executor import ActionExecutor, MouseControlAction
 from cammy.common.pinch import PinchTracker, pinch_ratio
+from cammy.common.hand_tracker import HandTracker
 from cammy.common.learned_gestures import LearnedGestures
 from cammy.action_executor import ActionResult
 from cammy.common.types import ActionType, DetectedHand, GestureType, HandType
@@ -356,6 +357,7 @@ class TestPipelinePinch(unittest.TestCase):
             p = HandPipeline.__new__(HandPipeline)
             p._detector, p._classifier = Det(), Cls()
             p._stabilizer, p._pinch = GestureStabilizer(), PinchTracker()
+            p._tracker = HandTracker()
             p._held_conf = {}
 
             p.learned = LearnedGestures(Path('/nonexistent/samples.json'))
@@ -384,6 +386,7 @@ class TestPipelinePinch(unittest.TestCase):
         p = HandPipeline.__new__(HandPipeline)
         p._detector, p._classifier = Det(), Cls()
         p._stabilizer, p._pinch = GestureStabilizer(), PinchTracker()
+        p._tracker = HandTracker()
         p._held_conf = {}
         p.learned = LearnedGestures(Path('/nonexistent/samples.json'))
         p._max_hands, p._min_confidence = 2, 0.8
@@ -406,6 +409,7 @@ class TestPipelinePinch(unittest.TestCase):
         p = HandPipeline.__new__(HandPipeline)
         p._detector, p._classifier = Det(), Cls()
         p._stabilizer, p._pinch = GestureStabilizer(), PinchTracker()
+        p._tracker = HandTracker()
         p._held_conf = {}
 
         p.learned = LearnedGestures(Path('/nonexistent/samples.json'))

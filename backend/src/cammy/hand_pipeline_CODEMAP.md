@@ -106,6 +106,13 @@ GestureClassifier
 
 - Hand detection latency
 
+## Hand identity
+
+`common/hand_tracker.py` (`HandTracker`) gives every physical hand an id (`hand-1`, ...) by
+matching palm centres between frames. The id is the key for the stabilizer and the pinch
+tracker and is sent as `DetectedHand.id`; it survives a few dropped frames and does not
+depend on MediaPipe's left/right label, which can flip.
+
 ## Notes for Future Agents
 
 - To add custom gestures: Train MLP on landmark data
