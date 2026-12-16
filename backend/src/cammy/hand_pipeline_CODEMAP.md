@@ -111,6 +111,15 @@ GestureClassifier
 `HandDetector.problem` / `HandPipeline.problem` is `(what is wrong, how to fix it)` when no hands
 can be detected (mediapipe missing, model file missing, init failed), else `None`.
 
+## Motion gestures
+
+`common/motion.py` (`MotionDetector`) looks at each hand over time, keyed by the hand id:
+swipes (open hand: rest → fast stroke in one direction → rest, user's directions, mirrored
+picture) and grab (open hand → fist). `HandPipeline.process(frame, now)` feeds it the palm centre
+and the gesture (unknown when below the confidence threshold) and puts a completed motion in
+`DetectedHand.motion`; such a hand is reported even when its shape is unknown in that frame.
+Config: `detection.motion_gestures`, `detection.swipe_min_distance`.
+
 ## Hand identity
 
 `common/hand_tracker.py` (`HandTracker`) gives every physical hand an id (`hand-1`, ...) by

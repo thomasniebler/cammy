@@ -47,6 +47,7 @@ Cammy is a real-time face detection/recognition and hand gesture recognition sys
 | `metrics.py` | Performance metrics |
 | `config.py` | Configuration management |
 | `types.py` | Shared types and enums |
+| `motion.py` | Motion gestures per hand: swipes and grab |
 | `keyboard_layout.py` | Which key types which character on the layout in use (for ydotool) |
 | `diagnostics.py` | What is not working and how to fix it (`GET /api/status`, start-up log) |
 
@@ -86,7 +87,8 @@ Defined in `common/types.py`:
 
 ```python
 # Enums
-GestureType: FIST, OPEN_PALM, THUMBS_UP, THUMBS_DOWN, PEACE, POINTING, OK_SIGN
+GestureType: FIST, OPEN_PALM, THUMBS_UP, THUMBS_DOWN, PEACE, POINTING, OK_SIGN,
+             SWIPE_LEFT, SWIPE_RIGHT, SWIPE_UP, SWIPE_DOWN, GRAB (motion gestures)
 ActionType: MEDIA_PLAY, MEDIA_PAUSE, MEDIA_NEXT, VOLUME_UP, ...
 
 # Data classes

@@ -27,6 +27,12 @@ class GestureType(str, Enum):
     OK_SIGN = "ok_sign"
     L_SHAPE = "l_shape"
     ROCK = "rock"
+    # Motion gestures (common/motion.py): what a hand does over time
+    SWIPE_LEFT = "swipe_left"
+    SWIPE_RIGHT = "swipe_right"
+    SWIPE_UP = "swipe_up"
+    SWIPE_DOWN = "swipe_down"
+    GRAB = "grab"
     UNKNOWN = "unknown"
     NONE = "none"
 
@@ -96,6 +102,8 @@ class DetectedHand:
     gesture_confidence: float = 0.0
     hand_type: HandType = HandType.UNKNOWN
     landmarks: Optional[List[List[float]]] = None
+    # Motion gesture completed in this frame (swipe, grab), in addition to `gesture`
+    motion: Optional[GestureType] = None
 
     def to_dict(self) -> Dict[str, Any]:
         result: Dict[str, Any] = {
@@ -104,6 +112,8 @@ class DetectedHand:
             "confidence": round(self.gesture_confidence, 2),
             "hand": self.hand_type.value,
         }
+        if self.motion is not None:
+            result["motion"] = self.motion.value
         if self.landmarks:
             xs = [lm[0] for lm in self.landmarks]
             ys = [lm[1] for lm in self.landmarks]
@@ -184,7 +194,16 @@ class PipelineResult:
         }
 
 
-# Gestures the classifier can produce, i.e. the ones a command can be mapped to
+# Gestures made by moving the hand (common/motion.py)
+MOTION_GESTURES = (
+    GestureType.SWIPE_LEFT,
+    GestureType.SWIPE_RIGHT,
+    GestureType.SWIPE_UP,
+    GestureType.SWIPE_DOWN,
+    GestureType.GRAB,
+)
+
+# Gestures the pipeline can produce, i.e. the ones a command can be mapped to
 MAPPABLE_GESTURES = (
     GestureType.FIST,
     GestureType.OPEN_PALM,
@@ -193,7 +212,7 @@ MAPPABLE_GESTURES = (
     GestureType.PEACE,
     GestureType.POINTING,
     GestureType.OK_SIGN,
-)
+) + MOTION_GESTURES
 
 
 # Registry for gesture action mappings

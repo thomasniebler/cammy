@@ -138,6 +138,8 @@ class CammyApp:
             metrics=self._metrics,
             min_detection_confidence=self._config.detection.min_detection_confidence,
             min_tracking_confidence=self._config.detection.min_tracking_confidence,
+            motion_gestures=self._config.detection.motion_gestures,
+            swipe_min_distance=self._config.detection.swipe_min_distance,
         )
 
         self._action_executor = create_action_executor(

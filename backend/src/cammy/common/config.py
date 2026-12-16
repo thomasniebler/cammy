@@ -48,6 +48,11 @@ class DetectionConfig:
     # reliable in dim light now that camera.keep_framerate trades brightness
     # for frame rate.
     low_light_boost: str = "auto"
+    # Motion gestures: swipes with an open hand (left/right/up/down) and grab
+    # (open hand closes to a fist). A swipe has to travel `swipe_min_distance`
+    # of the picture; raise it when ordinary movement triggers swipes.
+    motion_gestures: bool = True
+    swipe_min_distance: float = 0.2
 
     def to_dict(self) -> Dict:
         return asdict(self)

@@ -1349,6 +1349,11 @@ class ActionExecutor:
         scrolled = False
         scroll_hand = self._select_scroll_hand(hands)
         for hand in hands:
+            # A motion gesture (swipe, grab) is an event of its own, whatever the hand shows.
+            # Like the pointer, it only counts while control is taken.
+            if hand.motion is not None and self._motion_allowed:
+                self._dispatch_mapped(hand.motion, executed)
+
             gesture = hand.gesture
             if gesture == GestureType.UNKNOWN or gesture == GestureType.NONE:
                 continue
@@ -1413,44 +1418,51 @@ class ActionExecutor:
                 continue
 
             # ── Regular gesture → action dispatch ─────────────────────────
-            action_config = self._mapper.get_action(gesture)
-            if not action_config:
-                continue
-
-            # Check cooldown
-            action_name = action_config.action_name
-            if not self._check_cooldown(action_name, action_config.cooldown_ms):
-                continue
-
-            # Execute action
-            result = self._execute_action(action_config)
-
-            # Update cooldown regardless to prevent rapid retries
-            self._update_cooldown(action_name)
-
-            if result != ActionResult.FAILURE:
-                action = Action(
-                    action_type=action_config.action_type,
-                    action_name=action_name,
-                    payload=action_config.payload,
-                    timestamp=time.time(),
-                )
-                executed.append(action)
-
-                self._notify_executed(
-                    action_name=action_name,
-                    label=action_config.label or action_name,
-                    gesture=gesture,
-                    timestamp=action.timestamp,
-                    cooldown_ms=action_config.cooldown_ms,
-                    result=result,
-                )
+            self._dispatch_mapped(gesture, executed)
 
         if not scrolled:
             self._scroll_last_y, self._scroll_acc = None, 0.0
 
         self._emit_pointer_debug(pointer_active)
         return executed
+
+    @property
+    def _motion_allowed(self) -> bool:
+        """Motion gestures count: always without an engage gate, else only while engaged."""
+        return not self._mouse_enabled or self._engage_gate is None or self._engage_gate.engaged
+
+    def _dispatch_mapped(self, gesture: GestureType, executed: List[Action]) -> None:
+        """Run the command mapped to a gesture (if any, and off cooldown); record it in ``executed``."""
+        action_config = self._mapper.get_action(gesture)
+        if not action_config:
+            return
+
+        action_name = action_config.action_name
+        if not self._check_cooldown(action_name, action_config.cooldown_ms):
+            return
+
+        result = self._execute_action(action_config)
+
+        # Update cooldown regardless to prevent rapid retries
+        self._update_cooldown(action_name)
+
+        if result != ActionResult.FAILURE:
+            action = Action(
+                action_type=action_config.action_type,
+                action_name=action_name,
+                payload=action_config.payload,
+                timestamp=time.time(),
+            )
+            executed.append(action)
+
+            self._notify_executed(
+                action_name=action_name,
+                label=action_config.label or action_name,
+                gesture=gesture,
+                timestamp=action.timestamp,
+                cooldown_ms=action_config.cooldown_ms,
+                result=result,
+            )
 
     def _notify_executed(
         self,

@@ -265,6 +265,12 @@ Single characters in a key name follow the keyboard layout in use
 `xkbcli compile-keymap`; `LayoutKeys.codes_for()` returns the key code, with shift or AltGr when
 the character needs it. `action.keyboard_layout` overrides the detection.
 
+## Motion gestures
+
+`execute()` dispatches `DetectedHand.motion` (swipe, grab) through the same mapping, cooldown and
+notification as a hand shape (`_dispatch_mapped`), before the hand's shape is looked at. With an
+engage gate they only count while engaged (`_motion_allowed`).
+
 ## Reserved gestures
 
 `ActionExecutor.reserved_gestures()` lists the gestures the pointer takes before the
