@@ -19,7 +19,6 @@ from .types import (
     Action,
     CameraFrame,
     PipelineResult,
-    GESTURE_ACTION_MAPPING,
 )
 from .commands import CommandDef, CommandsManager
 
@@ -51,7 +50,6 @@ __all__ = [
     "Action",
     "CameraFrame",
     "PipelineResult",
-    "GESTURE_ACTION_MAPPING",
     # Commands
     "CommandDef",
     "CommandsManager",

@@ -33,7 +33,6 @@ from .common.types import (
     ActionType,
     DetectedHand,
     GestureType,
-    GESTURE_ACTION_MAPPING,
 )
 from .common.keys import key_events, parse_combo
 from .common.keyboard_layout import LayoutKeys

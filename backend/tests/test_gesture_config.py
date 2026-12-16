@@ -322,7 +322,10 @@ class TestFormerDefaultsCleanup(unittest.TestCase):
         commands = dict(FORMER_DEFAULT_COMMANDS)
         commands["volume_up"] = dict(commands["volume_up"], payload={"key": "volumeup", "count": 5})
         former_defaults_file(self.file, commands)
-        self.assertEqual(list(CommandsManager(self.file).get_commands()), ["volume_up"])
+        manager = CommandsManager(self.file)
+        self.assertEqual(list(manager.get_commands()), ["volume_up"])
+        # ... and so does the gesture that runs it
+        self.assertEqual(manager.get_gesture_mappings(), {"thumbs_up": "volume_up"})
 
     def test_default_command_mapped_by_the_user_stays_with_that_mapping(self):
         former_defaults_file(self.file, mappings={"thumbs_up": "volume_up", "swipe_right": "media_next"})

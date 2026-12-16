@@ -125,7 +125,7 @@ a cooldown, the shortest time between two runs.
 Earlier versions started with seven media commands and five mappings. On its
 first start this version removes those from `~/.config/cammy/commands.json`
 once, as far as they are untouched: a command you changed, created or mapped
-to a gesture yourself stays, and so does that mapping.
+to a gesture yourself stays, and so do the mappings to it.
 
 Cammy recognises seven hand shapes (fist, open palm, thumbs up, thumbs down,
 peace, pointing and pinch), five [motion gestures](#motion-gestures) and six

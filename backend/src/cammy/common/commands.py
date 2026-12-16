@@ -95,20 +95,24 @@ class CommandsManager:
     def _remove_former_defaults(self) -> None:
         """Clear the commands and mappings Cammy used to start with (once per file).
 
-        A mapping goes if it is exactly a former default. A command goes if it is
-        unchanged and no remaining mapping uses it; anything the user changed,
-        added or mapped themselves stays.
+        A mapping goes if it is exactly a former default and its command is
+        unchanged. A command goes if it is unchanged and no remaining mapping uses
+        it; anything the user changed, added or mapped themselves stays.
         """
+        def unchanged(name: str) -> bool:
+            cmd = self._commands.get(name)
+            if cmd is None or name not in FORMER_DEFAULT_COMMANDS:
+                return cmd is None  # a mapping to a command that is gone is of no use
+            return {k: v for k, v in cmd.to_dict().items() if k != "name"} == FORMER_DEFAULT_COMMANDS[name]
+
         mappings = [g for g, name in self._gesture_mappings.items()
-                    if FORMER_DEFAULT_GESTURE_MAPPINGS.get(g) == name]
+                    if FORMER_DEFAULT_GESTURE_MAPPINGS.get(g) == name and unchanged(name)]
         for gesture in mappings:
             del self._gesture_mappings[gesture]
         in_use = set(self._gesture_mappings.values())
         commands = [
             name for name, cmd in self._commands.items()
-            if name not in in_use
-            and name in FORMER_DEFAULT_COMMANDS
-            and {k: v for k, v in cmd.to_dict().items() if k != "name"} == FORMER_DEFAULT_COMMANDS[name]
+            if name not in in_use and name in FORMER_DEFAULT_COMMANDS and unchanged(name)
         ]
         for name in commands:
             del self._commands[name]
