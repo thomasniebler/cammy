@@ -41,7 +41,10 @@ Configuration is stored at: `~/.config/cammy/config.json`
     "height": 480,
     "fps": 30,
     "auto_exposure": true,
-    "keep_framerate": true
+    "keep_framerate": true,
+    "second_device_index": null,
+    "baseline_cm": 20.0,
+    "fov_degrees": 65.0
   }
 }
 ```
@@ -245,6 +248,22 @@ The GET answer also lists every mappable gesture under `gestures`. A gesture wit
 `reserved` reason is used by the pointer (pointing, pinch, the engage/disengage and scroll
 gestures): a command mapped to it does not fire while mouse control is on. With the default
 settings `thumbs_up`, `thumbs_down`, the motion gestures and the body poses are free.
+
+### Second camera (`camera.second_device_index`, `baseline_cm`, `fov_degrees`)
+
+A second camera beside the first gives each hand a position in space; see the
+[guide](GUIDE.md#two-cameras-where-a-hand-is-in-space).
+
+- `camera.second_device_index` (default `null` = no second camera): its device index.
+- `camera.baseline_cm` (default `20`): distance between the two lenses. Measure it.
+- `camera.fov_degrees` (default `65`): the horizontal field of view the
+  self-calibration starts from. It finds the real value itself.
+- `performance.depth_fps` (default `15`): how often the second camera's hands
+  are detected.
+
+The second camera uses the first one's `width`, `height` and `fps`. The
+calibration is stored in `~/.config/cammy/stereo.json`; delete the file to
+start over.
 
 ## Motion gestures
 

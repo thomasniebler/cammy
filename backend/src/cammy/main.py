@@ -25,8 +25,9 @@ from .camera_capture import CameraCapture, create_camera_capture
 from .face_pipeline import FacePipeline, create_face_pipeline
 from .face_process import FaceProcess
 from .screen_feedback import ScreenFeedback
-from .hand_pipeline import HandPipeline, create_hand_pipeline
+from .hand_pipeline import HandDetector, HandPipeline, create_hand_pipeline
 from .pose_pipeline import PosePipeline, create_pose_pipeline
+from .stereo_pipeline import StereoPipeline, create_stereo_pipeline
 from .action_executor import ActionExecutor, create_action_executor
 from .server import CammyServer, create_server
 
@@ -61,6 +62,8 @@ class CammyApp:
         self._feedback: Optional[ScreenFeedback] = None
         self._hand_pipeline: Optional[HandPipeline] = None
         self._pose_pipeline: Optional[PosePipeline] = None
+        self._stereo_pipeline: Optional[StereoPipeline] = None
+        self._second_camera: Optional[CameraCapture] = None
         self._action_executor: Optional[ActionExecutor] = None
         self._server: Optional[CammyServer] = None
         self._commands_manager: Optional[CommandsManager] = None
@@ -153,6 +156,26 @@ class CammyApp:
                 hold_s=self._config.detection.pose_hold_ms / 1000.0,
             )
 
+        # A second camera gives the hands a position in space
+        second_index = self._config.camera.second_device_index
+        if second_index is not None:
+            self._second_camera = create_camera_capture(
+                device_index=second_index,
+                target_fps=self._config.camera.fps,
+                width=self._config.camera.width,
+                height=self._config.camera.height,
+                keep_framerate=self._config.camera.keep_framerate,
+            )
+            self._stereo_pipeline = create_stereo_pipeline(
+                HandDetector(
+                    max_hands=self._config.detection.max_hands,
+                    min_detection_confidence=self._config.detection.min_detection_confidence,
+                    min_tracking_confidence=self._config.detection.min_tracking_confidence,
+                ),
+                baseline_cm=self._config.camera.baseline_cm,
+                fov_degrees=self._config.camera.fov_degrees,
+            )
+
         self._action_executor = create_action_executor(
             cooldown_ms=self._config.action.cooldown_ms,
             pointer_margin=self._config.action.pointer_margin,
@@ -187,6 +210,8 @@ class CammyApp:
             metrics=self._metrics,
             hand_pipeline=self._hand_pipeline,
             pose_pipeline=self._pose_pipeline,
+            stereo_pipeline=self._stereo_pipeline,
+            second_camera=self._second_camera,
         )
 
         # On-screen feedback (HUD); off without Wayland/GTK, or when configured off
@@ -198,6 +223,8 @@ class CammyApp:
 
         # Start components
         self._camera.start()
+        if self._second_camera is not None:
+            self._second_camera.start()
         self._server.start(start_rest=True)
 
         self._running = True
@@ -206,7 +233,8 @@ class CammyApp:
         self._start_processing_threads()
 
         # The backend runs without its optional parts; say so instead of a bare "started"
-        problems = [p for p in self._server.find_problems() if p.id != "camera"]  # still opening
+        # (not the cameras: they are still opening)
+        problems = [p for p in self._server.find_problems() if p.id not in ("camera", "depth")]
         for problem in problems:
             logger.warning(f"{problem.message} {problem.fix}")
         logger.info("Cammy started" + (f" with {len(problems)} problem(s), see above" if problems else " successfully"))
@@ -240,7 +268,47 @@ class CammyApp:
             pose_thread.start()
             self._threads.append(pose_thread)
 
+        if self._stereo_pipeline is not None and self._stereo_pipeline.problem is None:
+            second_thread = threading.Thread(
+                target=self._second_camera_loop,
+                daemon=True,
+                name="SecondCamera",
+            )
+            second_thread.start()
+            self._threads.append(second_thread)
+
         logger.info(f"Started {len(self._threads)} processing threads")
+
+    def _second_camera_loop(self) -> None:
+        """Look for hands in the second camera's pictures, at its own capped rate."""
+        logger.info("Second camera thread started")
+        last_timestamp = 0.0
+        depth_fps = self._config.performance.depth_fps
+        min_interval = 1.0 / depth_fps if depth_fps > 0 else 0.0
+        lowlight = LowLightEnhancer(self._config.detection.low_light_boost)
+
+        while self._running:
+            if not self._second_camera.is_running():
+                time.sleep(0.1)
+                continue
+
+            frame = self._second_camera.get_fresh_frame(last_timestamp, timeout=1.0)
+            if frame is None:
+                continue
+            last_timestamp = frame.timestamp
+            started = time.perf_counter()
+
+            try:
+                self._stereo_pipeline.process_second(lowlight.process(frame.frame), frame.timestamp)
+            except Exception as e:
+                logger.warning(f"Hand detection on the second camera failed: {e}")
+                time.sleep(1.0)
+                continue
+            self._metrics.record_rate("depth")
+
+            spare = min_interval - (time.perf_counter() - started)
+            if spare > 0:
+                time.sleep(spare)
 
     def _pose_processing_loop(self) -> None:
         """Process frames for body pose detection, at its own capped rate."""
@@ -351,6 +419,16 @@ class CammyApp:
             # Detectors get a brightened copy in the dark; recordings keep the raw frame
             hands = self._hand_pipeline.process(self._lowlight.process(frame.frame))
 
+            # With a second camera: where each hand is in space
+            depth = None
+            if self._stereo_pipeline is not None:
+                try:
+                    height, width = frame.frame.shape[:2]
+                    self._stereo_pipeline.locate(hands, frame.timestamp, width / height)
+                    depth = self._stereo_pipeline.status()
+                except Exception as e:
+                    logger.warning(f"Locating the hands in space failed: {e}")
+
             if self._recorder:
                 first = hands[0] if hands else None
                 tip = first.landmarks[8][:2] if first and first.landmarks else None
@@ -372,7 +450,7 @@ class CammyApp:
 
             # Broadcast to server
             if self._server and self._server.is_running:
-                self._server.broadcast_gestures(hands)
+                self._server.broadcast_gestures(hands, depth)
 
     def stop(self) -> None:
         """Stop all components."""
@@ -404,6 +482,10 @@ class CammyApp:
             self._hand_pipeline.close()
         if self._pose_pipeline:
             self._pose_pipeline.close()
+        if self._second_camera:
+            self._second_camera.stop()
+        if self._stereo_pipeline:
+            self._stereo_pipeline.close()
 
         if self._recorder:
             self._recorder.close()
