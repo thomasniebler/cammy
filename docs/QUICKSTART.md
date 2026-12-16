@@ -9,6 +9,7 @@ From a fresh clone to moving the mouse pointer with your hand.
 - Node.js 18 or newer
 - [Task](https://taskfile.dev)
 - `ydotool` with a running `ydotoold`, for clicks, scrolling and key presses on Wayland
+- `xkbcli` (part of libxkbcommon), so key presses match your keyboard layout
 
 ## 1. Install
 
@@ -67,6 +68,7 @@ Only thumbs up and thumbs down are free by default; the
 | Camera permission denied | Add your user to the `video` group: `sudo usermod -aG video $USER`, then log in again |
 | "Hand detection is off" | `task download-models` or `task install-backend`, as the card says |
 | Pointer moves but does not click | Start `ydotoold` |
+| A key command types the wrong character | Install `xkbcli`, or set `action.keyboard_layout` (for example `"de"`); see the [guide](GUIDE.md#running-commands-with-gestures) |
 | Low frame rate in dim light | `camera.keep_framerate` is on by default; add light or see [configuration](CONFIGURATION.md) |
 
 More in the [guide](GUIDE.md#when-something-does-not-work).
