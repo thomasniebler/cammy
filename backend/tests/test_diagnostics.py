@@ -69,7 +69,10 @@ class TestDiagnostics(unittest.TestCase):
     def test_hand_detector_explains_a_missing_model(self):
         from cammy import hand_pipeline
 
-        with mock.patch.object(hand_pipeline, "MEDIAPIPE_AVAILABLE", True), \
+        # The check happens after the imports: stand in for mediapipe where it is not installed
+        names = ("mediapipe", "mediapipe.tasks", "mediapipe.tasks.python", "mediapipe.tasks.python.vision")
+        with mock.patch.dict("sys.modules", {name: mock.MagicMock() for name in names}), \
+                mock.patch.object(hand_pipeline, "MEDIAPIPE_AVAILABLE", True), \
                 mock.patch.object(hand_pipeline, "_HAND_MODEL_PATH", "/nonexistent/hand.task"):
             detector = hand_pipeline.HandDetector()
         self.assertIn("/nonexistent/hand.task", detector.problem[0])
