@@ -18,7 +18,7 @@ Gestures trigger fully customisable commands — keypress, shell scripts, or web
 
 Built for Hyprland/Wayland (pointer through the Hyprland socket, clicks and keys through `ydotool`); on X11 it falls back to pyautogui.
 
-**Documentation:** [Guide](docs/GUIDE.md) (what it can do and how to use it) · [Quickstart](docs/QUICKSTART.md) · [Configuration](docs/CONFIGURATION.md)
+**Documentation:** [User manual](docs/MANUAL.md) (step by step, start here) · [Guide](docs/GUIDE.md) (every feature in detail) · [Configuration](docs/CONFIGURATION.md) (every setting)
 
 ---
 
@@ -39,27 +39,20 @@ The pointer only reacts after you take control with an open palm.
 
 ## Quick start
 
-### Prerequisites
-
-- Python ≥ 3.10 with [uv](https://github.com/astral-sh/uv)
-- Node.js ≥ 18
-- [Task](https://taskfile.dev)
-- A webcam
-- For clicks and key presses on Wayland: `ydotool` with a running `ydotoold`
-
-### Install & run
+On Linux with a webcam, Python ≥ 3.10 with [uv](https://github.com/astral-sh/uv), Node.js ≥ 18 and
+[Task](https://taskfile.dev):
 
 ```bash
 git clone https://github.com/thomasniebler/cammy.git
 cd cammy
 
-task install        # backend with hand detection and web API, hand model, frontend
+task install        # backend with hand detection and web API, models, frontend
 task dev-backend    # terminal 1
 task dev-frontend   # terminal 2
 ```
 
-Then open **http://localhost:5173**. If the page stays empty, its "Not working" card and the
-backend log say what is missing.
+Then open **http://localhost:5173** and follow the [user manual](docs/MANUAL.md): it lists everything
+you need and goes step by step from the first picture to the virtual keyboard.
 
 ### Without Task
 

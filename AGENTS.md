@@ -206,8 +206,10 @@ Optional:
 
 ## User documentation
 
-`docs/GUIDE.md` (what Cammy can do), `docs/QUICKSTART.md`, `docs/CONFIGURATION.md` and the
-in-app Help tab (`frontend/src/Help.tsx`). **When a change alters what a user sees or does,
+`docs/MANUAL.md` (what to do, step by step), `docs/GUIDE.md` (what each feature does, its limits and
+settings), `docs/CONFIGURATION.md` (every setting) and the in-app Help tab (`frontend/src/Help.tsx`).
+The manual links to the guide for details instead of repeating them; `backend/tests/test_docs.py`
+checks links, task names, settings and gesture names. **When a change alters what a user sees or does,
 update them in the same change.**
 
 ## Notes for Future Agents

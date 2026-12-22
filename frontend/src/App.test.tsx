@@ -378,6 +378,7 @@ describe('help tab', () => {
     fireEvent.click(screen.getByText('Help'))
     expect(screen.getByText('What Cammy does')).toBeTruthy()
     expect(screen.getByText('Take control of the pointer')).toBeTruthy()
+    expect(screen.getAllByText('user manual')[0].getAttribute('href')).toMatch(/docs\/MANUAL\.md$/)
   })
 })
 
