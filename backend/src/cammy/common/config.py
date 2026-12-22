@@ -1,12 +1,23 @@
-"""Common config infrastructure."""
+"""Common config infrastructure.
 
+CODEMAP:
+- PerformanceConfig ... CameraConfig: the settings of each section, with their defaults
+- CammyConfig: all sections; parse() reads untrusted JSON data and says what it could not use
+- ConfigManager: config.json on disk; load_problem says what is wrong with the file,
+  and a file with problems is copied aside before it is overwritten
+"""
+
+import difflib
 import json
-import os
+import logging
+import shutil
 from pathlib import Path
-from typing import Any, Dict, Optional
-from dataclasses import dataclass, field, asdict
+from typing import Any, Dict, List, Optional, Tuple
+from dataclasses import dataclass, field, fields, asdict
 from threading import Lock
 
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_CONFIG_DIR = Path.home() / ".config" / "cammy"
 
@@ -165,6 +176,31 @@ class CameraConfig:
         return asdict(self)
 
 
+def _usable_value(value: Any, default: Any) -> Tuple[bool, Any]:
+    """Whether a JSON value fits a setting with this default, and the value to use."""
+    if default is None:  # second_device_index: a number or nothing
+        default = 0 if value is not None else None
+    if default is None or (isinstance(default, str) and value is None):
+        return True, default if default is None else ""
+    if isinstance(default, bool):
+        return isinstance(value, bool), value
+    if isinstance(default, (int, float)):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False, value
+        if isinstance(default, int) and isinstance(value, float):
+            return value.is_integer(), int(value) if value.is_integer() else value
+        return True, value
+    if isinstance(default, tuple):
+        return isinstance(value, (list, tuple)), value
+    return isinstance(value, type(default)), value
+
+
+def _unknown(name: str, known: List[str]) -> str:
+    """Message for a name that does not exist, with the closest one that does."""
+    close = difflib.get_close_matches(name.rpartition(".")[2], known, n=1)
+    return f"{name} does not exist" + (f" (did you mean {close[0]}?)" if close else "")
+
+
 @dataclass
 class CammyConfig:
     """Main configuration for cammy system."""
@@ -177,14 +213,42 @@ class CammyConfig:
 
     @classmethod
     def from_dict(cls, data: Dict) -> "CammyConfig":
-        """Create from dictionary."""
-        return cls(
-            performance=PerformanceConfig(**data.get("performance", {})),
-            detection=DetectionConfig(**data.get("detection", {})),
-            action=ActionConfig(**data.get("action", {})),
-            server=ServerConfig(**data.get("server", {})),
-            camera=CameraConfig(**data.get("camera", {})),
-        )
+        """Create from dictionary; what cannot be used keeps its default (see parse())."""
+        return cls.parse(data)[0]
+
+    @classmethod
+    def parse(cls, data: Any) -> Tuple["CammyConfig", List[str]]:
+        """Read settings from JSON data.
+
+        One wrong setting must not cost the others: it keeps its default and is reported.
+
+        Returns:
+            The configuration, and one short text for each thing that was ignored.
+        """
+        config = cls()
+        if not isinstance(data, dict):
+            return config, ["the file has to contain one { … } object"]
+        sections = [f.name for f in fields(cls)]
+        ignored: List[str] = []
+        for section, values in data.items():
+            if section not in sections:
+                ignored.append(_unknown(section, sections))
+                continue
+            if not isinstance(values, dict):
+                ignored.append(f"{section} has to be a {{ … }} object")
+                continue
+            target = getattr(config, section)
+            names = [f.name for f in fields(target)]
+            for name, value in values.items():
+                if name not in names:
+                    ignored.append(_unknown(f"{section}.{name}", names))
+                    continue
+                usable, value = _usable_value(value, getattr(target, name))
+                if usable:
+                    setattr(target, name, value)
+                else:
+                    ignored.append(f"{section}.{name} cannot be {json.dumps(value)}")
+        return config, ignored
 
     def to_dict(self) -> Dict:
         return {
@@ -208,6 +272,8 @@ class ConfigManager:
         self._config_dir = config_dir or DEFAULT_CONFIG_DIR
         self._config_file = self._config_dir / "config.json"
         self._config: Optional[CammyConfig] = None
+        self._load_problem: Optional[str] = None
+        self._backup: Optional[Path] = None  # copy of a file with problems, once it was overwritten
         self._lock = Lock()
         self._ensure_config_dir()
 
@@ -217,22 +283,61 @@ class ConfigManager:
 
     def _load_from_file(self) -> CammyConfig:
         """Load config from file."""
+        self._load_problem = None
+        self._backup = None
         if not self._config_file.exists():
             return CammyConfig()
 
         try:
-            with open(self._config_file, "r") as f:
+            with open(self._config_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            return CammyConfig.from_dict(data)
-        except (json.JSONDecodeError, KeyError) as e:
+        except json.JSONDecodeError as e:
+            self._load_problem = (
+                f"it is not valid JSON (line {e.lineno}, column {e.colno}: {e.msg}), "
+                "so all settings are at their defaults."
+            )
             return CammyConfig()
+        except (OSError, ValueError) as e:
+            self._load_problem = f"it cannot be read ({e}), so all settings are at their defaults."
+            return CammyConfig()
+
+        config, ignored = CammyConfig.parse(data)
+        if ignored:
+            self._load_problem = f"{'; '.join(ignored)}. Ignored; the other settings are used."
+        return config
+
+    @property
+    def load_problem(self) -> Optional[Tuple[str, str]]:
+        """(what is wrong with the config file, how to fix it), None when it was read completely."""
+        if self._load_problem is None:
+            return None
+        if self._backup is not None:
+            return self._load_problem, (
+                f"The file was saved again since; your version is in {self._backup}. "
+                f"Stop the backend, correct it, copy it over {self._config_file}, and start again."
+            )
+        return self._load_problem, f"Correct {self._config_file} and restart the backend."
+
+    def _back_up_file_with_problems(self) -> None:
+        """Keep what the user wrote before a save replaces it."""
+        if self._load_problem is None or self._backup is not None or not self._config_file.exists():
+            return
+        backup = self._config_file.with_name("config.json.broken")
+        number = 2
+        while backup.exists():
+            backup = self._config_file.with_name(f"config.json.broken-{number}")
+            number += 1
+        shutil.copy2(self._config_file, backup)
+        self._backup = backup
+        logger.warning("config.json had problems and is saved again; the old file is in %s", backup)
 
     def _save_to_file(self) -> None:
         """Save config to file."""
         if self._config is None:
             return
 
-        with open(self._config_file, "w") as f:
+        self._back_up_file_with_problems()
+        with open(self._config_file, "w", encoding="utf-8") as f:
             json.dump(self._config.to_dict(), f, indent=2)
 
     def load(self) -> CammyConfig:

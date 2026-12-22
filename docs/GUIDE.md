@@ -331,6 +331,7 @@ lines are in the backend log at start-up. The usual causes:
 |---|---|---|
 | "The backend does not answer." | Backend not running, or installed without the web API | `task dev-backend`; if it runs, `task install-backend` |
 | "Camera N delivers no picture." | Wrong camera, or another program uses it | Choose another camera in the list; close video calls |
+| "Problem in config.json: …" | A typing mistake in the file, or a setting that does not exist | Correct what the message names and restart the backend; see the [configuration](CONFIGURATION.md#when-the-file-has-a-mistake) |
 | "Hand detection is off: the model file … is missing." | The MediaPipe model was not downloaded | `task download-models` |
 | "Hand detection is off: the 'mediapipe' package is not installed." | Backend installed without the `hand` extra | `task install-backend` |
 | "Body pose detection is off: the model file … is missing." | The pose model was not downloaded | `task download-models` |

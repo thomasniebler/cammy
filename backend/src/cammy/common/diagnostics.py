@@ -39,6 +39,7 @@ def find_problems(
     pose_problem: Optional[Tuple[str, str]] = None,
     depth_problem: Optional[Tuple[str, str]] = None,
     depth_lock: Optional[Tuple[str, str]] = None,
+    config_problem: Optional[Tuple[str, str]] = None,
 ) -> List[Problem]:
     """Problems for the given state, most important first.
 
@@ -56,8 +57,15 @@ def find_problems(
             configured but gives no hand positions
         depth_lock: (what is wrong, how to fix it) when the hand positions are
             measured but implausible, so nothing acts on them
+        config_problem: (what is wrong, how to fix it) when config.json could not
+            be read completely
     """
     problems: List[Problem] = []
+
+    if config_problem:  # first: it can be the cause of the others
+        problems.append(
+            Problem("config", f"Problem in config.json: {config_problem[0]}", config_problem[1])
+        )
 
     if camera_index is None or frame_age_s is None or frame_age_s > STALE_FRAME_S:
         which = "The camera" if camera_index is None else f"Camera {camera_index}"

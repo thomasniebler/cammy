@@ -379,6 +379,7 @@ class RestAPI:
             websocket_available=WEBSOCKETS_AVAILABLE,
             depth_problem=self._depth_problem(),
             depth_lock=getattr(self._stereo_pipeline, "depth_problem", None),
+            config_problem=getattr(self._config_manager, "load_problem", None),
         )
 
     def _depth_problem(self) -> Optional[Tuple[str, str]]:
