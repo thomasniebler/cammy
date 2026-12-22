@@ -160,9 +160,15 @@ export default function Help() {
 
       <h2>When nothing happens</h2>
       <p>
-        A red "Not working" card at the top of the main page lists what is missing and how to fix
+        A "Not working" card under the camera picture lists what is missing and how to fix
         it. No card and still no reaction: check that "Disable Actions" has not been pressed and
         that the hand is fully inside the picture.
+      </p>
+      <p>
+        "Problem in config.json" there means a mistake in the settings file: Cammy ignores what it
+        cannot use and names it. If a setting is saved on this page meanwhile, your version of the
+        file is kept as <code>config.json.broken</code>. See{' '}
+        <DocLink file="CONFIGURATION.md#when-the-file-has-a-mistake">when the file has a mistake</DocLink>.
       </p>
 
       <h2>More</h2>
