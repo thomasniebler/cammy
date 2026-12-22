@@ -4,9 +4,9 @@ Cammy watches your hand through a webcam. Your index finger moves the mouse
 pointer, a pinch clicks and drags, and other gestures run commands you choose.
 A web page shows the camera picture and lets you configure everything.
 
-This guide says what Cammy can do and how to use it. To install it, start with
-the [quickstart](QUICKSTART.md); every setting is listed in the
-[configuration reference](CONFIGURATION.md).
+This guide describes every feature, its limits and its settings. To install
+Cammy and set it up step by step, follow the [user manual](MANUAL.md); every
+setting is listed in the [configuration reference](CONFIGURATION.md).
 
 ## What works today
 
@@ -118,7 +118,8 @@ camera, in centimetres. It is shown in the **Metrics** card ("Hand distance"),
 sent with every hand (`position_cm`), and makes [push and pull](#push-and-pull)
 possible.
 
-Set it up in `~/.config/cammy/config.json` and restart the backend:
+Set it up in `~/.config/cammy/config.json` while the backend is stopped (step by
+step in the [manual](MANUAL.md#7-set-up-the-second-camera)):
 
 ```json
 "camera": { "device_index": 0, "second_device_index": 2, "baseline_cm": 20 }
@@ -281,7 +282,8 @@ Open http://localhost:5173 while the backend and the frontend are running.
 | Metrics | Frame rates, the current body pose, the distance of the hands (with a second camera) and the time from camera frame to reaction |
 | Disable Actions | Switches all gesture control off |
 
-The **Help** tab has a short version of this guide.
+The **Help** tab has a short version of this guide and links to the
+[user manual](MANUAL.md).
 
 ## Teaching gestures
 
@@ -335,6 +337,9 @@ lines are in the backend log at start-up. The usual causes:
 | "The pointer moves but cannot click or scroll." | `ydotoold` is not running | Start `ydotoold` |
 | "Depth gestures are locked: …" | The two cameras measure your hand implausibly | See [When depth is locked](#when-depth-is-locked) |
 | "Key presses cannot be sent" | Neither `ydotoold` nor pyautogui | Start `ydotoold` |
+| Low frame rate in dim light | The camera exposes longer | Add light; see `camera.keep_framerate` in the [configuration](CONFIGURATION.md) |
+| "Camera N" cannot be opened: permission denied | Your user may not use cameras | `sudo usermod -aG video $USER`, then log in again |
+| A key command types the wrong character | `xkbcli` is missing or the layout was not detected | Install `xkbcli`, or set `action.keyboard_layout` (for example `"de"`) |
 | A gesture does nothing | It is "in use" by the pointer, or actions are disabled | See [Running commands](#running-commands-with-gestures); `cammy-ctl status` |
 | Pointer is jittery or lags | Tracker constants do not fit your camera | Record a run and tune it, see below |
 

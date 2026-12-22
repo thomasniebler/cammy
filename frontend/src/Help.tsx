@@ -1,4 +1,10 @@
-// In-app help: what Cammy does and how to use it. The full guide is docs/GUIDE.md.
+// In-app help: the gestures and cards at a glance. Step by step: docs/MANUAL.md; in detail: docs/GUIDE.md.
+
+const DOCS = 'https://github.com/thomasniebler/cammy/blob/main/docs'
+
+function DocLink({ file, children }: { file: string; children: string }) {
+  return <a href={`${DOCS}/${file}`} target="_blank" rel="noreferrer">{children}</a>
+}
 
 type Row = [string, string]
 
@@ -24,6 +30,10 @@ export default function Help() {
       <p>
         Cammy watches your hand through a webcam. Your index finger moves the mouse pointer,
         a pinch clicks and drags, and other gestures run commands you choose.
+      </p>
+      <p>
+        New here? The <DocLink file="MANUAL.md">user manual</DocLink> goes step by step from the first
+        picture to the virtual keyboard. This page is the short reference.
       </p>
 
       <h2>Mouse pointer</h2>
@@ -138,6 +148,7 @@ export default function Help() {
           ['Camera picture', 'Live picture with detected hands, faces and the pointer track'],
           ['Camera / Screen', 'Which camera to use and which monitor the pointer covers'],
           ['Teach gestures', 'Record your own examples when a gesture is recognised badly'],
+          ['Virtual Keyboard', 'Open and close the keyboard on your table (needs two cameras)'],
           ['Last Action', 'The command that ran last and its cooldown'],
           ['Commands', 'Create, edit and delete commands'],
           ['Gesture Mappings', 'Choose the command for each gesture'],
@@ -156,8 +167,10 @@ export default function Help() {
 
       <h2>More</h2>
       <p>
-        The guide in <code>docs/GUIDE.md</code> covers installation, every setting, running Cammy
-        as a service and the <code>cammy-ctl</code> kill switch.
+        The <DocLink file="MANUAL.md">user manual</DocLink> covers installation, the second camera and
+        starting Cammy at login, the <DocLink file="GUIDE.md">guide</DocLink> every feature in detail,
+        and the <DocLink file="CONFIGURATION.md">configuration reference</DocLink> every setting.
+        They are also in the <code>docs</code> folder of your copy.
       </p>
     </div>
   )
