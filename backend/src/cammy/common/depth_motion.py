@@ -23,6 +23,8 @@ REST_SPEED = 20.0  # slower than this = at rest
 START_SPEED = 35.0  # faster than this, coming from rest = a stroke begins
 # Position and speed are read off a straight line through this much history
 FIT_WINDOW_S = 0.15
+# ... or through the last MIN_FIT_SAMPLES when pictures come slowly, up to this much history
+MAX_FIT_SPAN_S = 0.32
 MIN_FIT_SAMPLES = 4
 MIN_FIT_SPAN_S = 0.08
 # A stroke longer than this is a slow movement
@@ -132,7 +134,10 @@ class DepthMotionDetector:
     @staticmethod
     def _fit(hand: _Hand, now: float) -> Optional[Tuple[np.ndarray, np.ndarray]]:
         """(position now, velocity) from a line through the recent samples."""
-        recent = [(t, p) for t, p in hand.samples if now - t <= FIT_WINDOW_S]
+        samples = list(hand.samples)
+        recent = [(t, p) for t, p in samples if now - t <= FIT_WINDOW_S]
+        if len(recent) < MIN_FIT_SAMPLES:
+            recent = [(t, p) for t, p in samples[-MIN_FIT_SAMPLES:] if now - t <= MAX_FIT_SPAN_S]
         if len(recent) < MIN_FIT_SAMPLES or recent[-1][0] - recent[0][0] < MIN_FIT_SPAN_S:
             return None
         times = np.array([t for t, _ in recent]) - now

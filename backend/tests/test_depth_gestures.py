@@ -23,11 +23,11 @@ PUSH, PULL, OPEN = GestureType.PUSH, GestureType.PULL, GestureType.OPEN_PALM
 class TestDepthMotion(unittest.TestCase):
     """The detector alone, on exact positions."""
 
-    def _play(self, path, seconds=3.0, detector=None, gesture=OPEN, noise_cm=0.0, motion_at=None, start=0.0):
+    def _play(self, path, seconds=3.0, detector=None, gesture=OPEN, noise_cm=0.0, motion_at=None, start=0.0, fps=30):
         detector = detector or DepthMotionDetector(10.0)
         found = []
-        for i in range(int(seconds * 30)):
-            t = i / 30
+        for i in range(int(seconds * fps)):
+            t = i / fps
             label = gesture(t) if callable(gesture) else gesture
             motion = detector.update(
                 "h", path(t), label, start + t, motion_at(i) if motion_at else None, noise_cm
@@ -39,6 +39,13 @@ class TestDepthMotion(unittest.TestCase):
     def test_towards_the_camera_is_push_and_away_is_pull(self):
         self.assertEqual(self._play(glide([0, 0, 65], [1, 1, 48], 1, 0.35)), [PUSH])
         self.assertEqual(self._play(glide([0, 0, 48], [1, 1, 65], 1, 0.35)), [PULL])
+
+    def test_works_at_low_frame_rates(self):
+        for fps in (10, 12, 15, 20, 60):
+            with self.subTest(fps=fps):
+                self.assertEqual(self._play(glide([0, 0, 65], [1, 1, 48], 1, 0.4), fps=fps), [PUSH])
+                self.assertEqual(self._play(glide([0, 0, 48], [1, 1, 65], 1, 0.4), fps=fps), [PULL])
+                self.assertEqual(self._play(glide([0, 0, 70], [0, 0, 45], 1, 2.0), 4, fps=fps), [])
 
     def test_short_slow_and_sideways_movements_do_not_count(self):
         self.assertEqual(self._play(glide([0, 0, 60], [0, 0, 53], 1, 0.25)), [])
