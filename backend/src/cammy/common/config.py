@@ -61,6 +61,10 @@ class DetectionConfig:
     pose_hold_ms: int = 500
     motion_gestures: bool = True
     swipe_min_distance: float = 0.2
+    # Push and pull (open hand towards / away from the camera); needs a second camera.
+    # The hand has to travel `push_min_distance_cm`.
+    depth_gestures: bool = True
+    push_min_distance_cm: float = 10.0
 
     def to_dict(self) -> Dict:
         return asdict(self)

@@ -9,6 +9,7 @@ Gestures trigger fully customisable commands — keypress, shell scripts, or web
 
 - **Mouse pointer by hand**: the index finger moves the pointer, a pinch clicks and drags, the peace gesture scrolls
 - **Motion gestures and body poses**: swipes, grab, arms up, T-pose, leaning, each mappable to a command
+- **Push and pull** (with a second camera): the cameras calibrate themselves on your hand and check that it measures like one
 - **Commands on gestures**: key presses, shell commands or web requests, assigned per gesture in the web UI
 - **Teachable gestures**: record your own examples when a gesture is recognised badly
 - **Face labels** (optional): enrolled faces are named in the camera picture
@@ -31,7 +32,7 @@ The pointer only reacts after you take control with an open palm.
 | 👌 Pinch | Click (short) or drag (held) |
 | ✌️ Peace, moved up/down | Scroll |
 | ✊ Fist, held | Give control back |
-| 👍 Thumbs up, 👎 thumbs down, swipes, grab, body poses | Nothing until you map a command to them |
+| 👍 Thumbs up, 👎 thumbs down, swipes, grab, push, pull, body poses | Nothing until you map a command to them |
 
 ---
 

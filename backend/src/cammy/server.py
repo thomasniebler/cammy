@@ -24,7 +24,7 @@ import uuid
 
 from .common.logging import setup_logger
 from .common.types import is_valid_identity_name, PipelineResult, DetectedFace, DetectedHand, Action
-from .common.types import MAPPABLE_GESTURES, DetectedPose
+from .common.types import DEPTH_GESTURES, MAPPABLE_GESTURES, DetectedPose
 from .common.commands import CommandDef, CommandsManager
 from .common.diagnostics import STALE_FRAME_S, Problem, find_problems, problems_to_dict
 
@@ -374,6 +374,7 @@ class RestAPI:
             pointer_can_click=executor.pointer_can_click if executor else False,
             websocket_available=WEBSOCKETS_AVAILABLE,
             depth_problem=self._depth_problem(),
+            depth_lock=getattr(self._stereo_pipeline, "depth_problem", None),
         )
 
     def _depth_problem(self) -> Optional[Tuple[str, str]]:
@@ -604,7 +605,12 @@ class RestAPI:
                 # Every gesture that can be mapped, mapped or not, and why some never fire
                 reserved = self._action_executor.reserved_gestures()
                 gestures = [
-                    {"name": g.value, "reserved": reserved.get(g.value)}
+                    {
+                        "name": g.value,
+                        "reserved": reserved.get(g.value),
+                        "needs": "a second camera"
+                        if g in DEPTH_GESTURES and self._stereo_pipeline is None else None,
+                    }
                     for g in MAPPABLE_GESTURES
                 ]
                 return {

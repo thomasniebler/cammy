@@ -174,6 +174,8 @@ class CammyApp:
                 ),
                 baseline_cm=self._config.camera.baseline_cm,
                 fov_degrees=self._config.camera.fov_degrees,
+                depth_gestures=self._config.detection.depth_gestures,
+                push_min_distance_cm=self._config.detection.push_min_distance_cm,
             )
 
         self._action_executor = create_action_executor(

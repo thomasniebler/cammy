@@ -56,7 +56,7 @@ Open http://localhost:5173. You should see the camera picture. If not, a
 2. In the **Gesture Mappings** card choose that command for 👍 thumbs up.
 3. Show a thumbs up. The **Last Action** card shows the command and its cooldown.
 
-A second camera gives each hand a distance in centimetres; that is set up in the
+A second camera gives each hand a distance in centimetres and adds push and pull; that is set up in the
 [guide](GUIDE.md#two-cameras-where-a-hand-is-in-space).
 
 Thumbs up, thumbs down, the motion gestures (swipes, grab) and the body poses are free by

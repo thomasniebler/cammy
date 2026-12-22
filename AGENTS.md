@@ -53,6 +53,8 @@ Cammy is a real-time face detection/recognition and hand gesture recognition sys
 | `body_pose.py` | Body pose classification and hold time |
 | `motion.py` | Motion gestures per hand: swipes and grab |
 | `stereo.py` | Two cameras: self-calibration on hand landmarks, triangulation |
+| `depth_trust.py` | Is the measured hand plausible? Locks everything that acts on depth while it is not |
+| `depth_motion.py` | Depth gestures per hand: push and pull |
 | `keyboard_layout.py` | Which key types which character on the layout in use (for ydotool) |
 | `diagnostics.py` | What is not working and how to fix it (`GET /api/status`, start-up log) |
 
@@ -77,6 +79,8 @@ Tests are in `backend/tests/`:
 - `test_face_pipeline.py` - Face pipeline tests
 - `test_hand_pipeline.py` - Hand pipeline tests
 - `test_action_executor.py` - Action executor tests
+- `test_stereo.py`, `test_depth_gestures.py` - Two cameras, push / pull and their lock
+- `sim_hands.py` - A simulated hand in front of two simulated cameras
 - `common.py` - Test utilities
 
 **Run tests with:**
@@ -96,6 +100,7 @@ Defined in `common/types.py`:
 # Enums
 GestureType: FIST, OPEN_PALM, THUMBS_UP, THUMBS_DOWN, PEACE, POINTING, OK_SIGN,
              SWIPE_LEFT, SWIPE_RIGHT, SWIPE_UP, SWIPE_DOWN, GRAB (motion gestures),
+             PUSH, PULL (depth gestures, two cameras),
              ARMS_UP, LEFT_ARM_UP, RIGHT_ARM_UP, T_POSE, LEAN_LEFT, LEAN_RIGHT (body poses)
 ActionType: MEDIA_PLAY, MEDIA_PAUSE, MEDIA_NEXT, VOLUME_UP, ...
 

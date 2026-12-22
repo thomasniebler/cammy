@@ -247,7 +247,8 @@ curl -X DELETE http://localhost:50800/api/gestures/mapping/thumbs_down
 The GET answer also lists every mappable gesture under `gestures`. A gesture with a
 `reserved` reason is used by the pointer (pointing, pinch, the engage/disengage and scroll
 gestures): a command mapped to it does not fire while mouse control is on. With the default
-settings `thumbs_up`, `thumbs_down`, the motion gestures and the body poses are free.
+settings `thumbs_up`, `thumbs_down`, the motion gestures, push, pull and the body poses are free.
+A gesture with a `needs` text (push and pull without a second camera) cannot be detected right now.
 
 ### Second camera (`camera.second_device_index`, `baseline_cm`, `fov_degrees`)
 
@@ -260,6 +261,12 @@ A second camera beside the first gives each hand a position in space; see the
   self-calibration starts from. It finds the real value itself.
 - `performance.depth_fps` (default `15`): how often the second camera's hands
   are detected.
+
+- `detection.depth_gestures` (default `true`): detect push and pull.
+- `detection.push_min_distance_cm` (default `10`): how far the hand has to travel for one.
+
+Push and pull are locked while the measured hand is implausible; see the
+[guide](GUIDE.md#when-depth-is-locked).
 
 The second camera uses the first one's `width`, `height` and `fps`. The
 calibration is stored in `~/.config/cammy/stereo.json`; delete the file to

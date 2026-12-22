@@ -33,6 +33,9 @@ class GestureType(str, Enum):
     SWIPE_UP = "swipe_up"
     SWIPE_DOWN = "swipe_down"
     GRAB = "grab"
+    # Depth gestures (common/depth_motion.py): only with a second camera
+    PUSH = "push"
+    PULL = "pull"
     # Body poses (common/body_pose.py); left/right are the person's own
     ARMS_UP = "arms_up"
     LEFT_ARM_UP = "left_arm_up"
@@ -109,7 +112,7 @@ class DetectedHand:
     gesture_confidence: float = 0.0
     hand_type: HandType = HandType.UNKNOWN
     landmarks: Optional[List[List[float]]] = None
-    # Motion gesture completed in this frame (swipe, grab), in addition to `gesture`
+    # Motion gesture completed in this frame (swipe, grab, push, pull), in addition to `gesture`
     motion: Optional[GestureType] = None
     # Where the palm is in space, in cm, seen from the first camera (x right,
     # y down, z away from it); only with a second camera (stereo_pipeline)
@@ -236,6 +239,9 @@ MOTION_GESTURES = (
     GestureType.GRAB,
 )
 
+# Gestures made by moving the hand towards or away from the camera (common/depth_motion.py)
+DEPTH_GESTURES = (GestureType.PUSH, GestureType.PULL)
+
 # Body poses (common/body_pose.py)
 POSE_GESTURES = (
     GestureType.ARMS_UP,
@@ -255,7 +261,7 @@ MAPPABLE_GESTURES = (
     GestureType.PEACE,
     GestureType.POINTING,
     GestureType.OK_SIGN,
-) + MOTION_GESTURES + POSE_GESTURES
+) + MOTION_GESTURES + DEPTH_GESTURES + POSE_GESTURES
 
 
 _IDENTITY_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
