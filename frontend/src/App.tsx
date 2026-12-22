@@ -60,6 +60,7 @@ interface GestureMapping {
 interface GestureInfo {
   name: string
   reserved: string | null   // why a mapped command never fires for it right now
+  needs?: string | null     // what is missing for the gesture to be detected at all
 }
 
 interface LastAction {
@@ -92,6 +93,8 @@ const GESTURE_EMOJI: Record<string, string> = {
   swipe_up: '⬆️',
   swipe_down: '⬇️',
   grab: '🤏',
+  push: '🫸',
+  pull: '🫷',
   arms_up: '🙌',
   left_arm_up: '🙋',
   right_arm_up: '🙋',
@@ -949,7 +952,7 @@ function App() {
               <div className="gesture-mapping">
                 {(gestures.length > 0
                   ? gestures
-                  : gestureMappings.map(m => ({ name: m.gesture, reserved: null }))
+                  : gestureMappings.map(m => ({ name: m.gesture, reserved: null, needs: null }))
                 ).map(g => {
                   const mapped = gestureMappings.find(m => m.gesture === g.name)
                   return (
@@ -961,6 +964,7 @@ function App() {
                             {' '}in use: {g.reserved}
                           </small>
                         )}
+                        {g.needs && <small className="mapping-reserved"> needs {g.needs}</small>}
                       </span>
                       <select
                         aria-label={`Command for ${g.name}`}

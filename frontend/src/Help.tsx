@@ -84,7 +84,22 @@ export default function Help() {
         far away each hand is. The cameras calibrate themselves: move one hand slowly around the
         picture, near and far, until "Hand distance" under Metrics reaches 100 % and shows
         centimetres. If a camera is moved, the calibration starts again by itself. Both cameras
-        must be the same model. Nothing uses the distance yet.
+        must be the same model.
+      </p>
+      <p>
+        The distance makes two more gestures possible, which work like the motion gestures:
+      </p>
+      <Table
+        head={['Gesture', 'How']}
+        rows={[
+          ['🫸 Push', 'Hold the open hand still, move it 10 cm or more towards the camera, stop'],
+          ['🫷 Pull', 'The same, away from the camera'],
+        ]}
+      />
+      <p>
+        Cammy checks the measurement on your palm: if it does not measure like a human hand, or
+        changes its size with the distance, push and pull are locked. "Hand distance" and the "Not
+        working" card then say why, for example a wrong <code>camera.baseline_cm</code>.
       </p>
 
       <h2>Commands</h2>
@@ -102,8 +117,8 @@ export default function Help() {
       </p>
       <p>
         Gestures the pointer uses are marked "in use" there. With the default settings
-        👍 thumbs up, 👎 thumbs down, the motion gestures and the body poses are free for
-        commands.
+        👍 thumbs up, 👎 thumbs down, the motion gestures, push, pull and the body poses are
+        free for commands.
       </p>
 
       <h2>Cards on the main page</h2>

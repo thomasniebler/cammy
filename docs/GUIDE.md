@@ -24,7 +24,8 @@ the [quickstart](QUICKSTART.md); every setting is listed in the
 | Body poses: both arms up, one arm up, T-pose, leaning | Works; checked on one photo, not on live video |
 | Body movements (as opposed to held poses) | Not built yet |
 | Two cameras: where a hand is in space, in cm | Built; checked on simulated cameras only, never on real ones |
-| Gestures that use depth (push, pull), virtual keyboard | Not built yet |
+| Depth gestures: push, pull (two cameras) | Built; checked on simulated cameras and hands only |
+| Virtual keyboard | Not built yet |
 
 ## Using the pointer
 
@@ -113,9 +114,9 @@ Things to know:
 
 With a second camera beside the first, Cammy works out where each hand is in
 space: how far to the right, how far down and how far away from the first
-camera, in centimetres. Nothing uses that position yet; it is shown in the
-**Metrics** card ("Hand distance") and sent with every hand
-(`position_cm`), as the base for depth gestures and the virtual keyboard.
+camera, in centimetres. It is shown in the **Metrics** card ("Hand distance"),
+sent with every hand (`position_cm`), and makes [push and pull](#push-and-pull)
+possible.
 
 Set it up in `~/.config/cammy/config.json` and restart the backend:
 
@@ -152,6 +153,39 @@ Things to know:
   and 1.5 pixels of noise, a hand at 60 cm is placed within about 1 cm. Real
   hand landmarks are noisier, and differently wrong in each camera.
 
+### Push and pull
+
+| Gesture | How |
+|---|---|
+| 🫸 Push | Hold the open hand still, move it quickly towards the camera, stop |
+| 🫷 Pull | The same, away from the camera |
+
+They follow the rules of the [motion gestures](#motion-gestures): they only
+count while you have control, do nothing until you map a command to them, and
+the way back is ignored for 0.6 s (rest longer, and the way back is a gesture
+of its own). The hand has to travel 10 cm (`detection.push_min_distance_cm`),
+more when the measured distance is noisy, and mostly straight towards or away
+from the camera. `detection.depth_gestures = false` switches them off.
+
+### When depth is locked
+
+Two cameras can fit together perfectly and still measure wrong centimetres.
+Cammy therefore checks every calibration on your hand while it runs, and
+**nothing acts on depth until that check passes** (about a second of a calm
+hand in both pictures). It locks again when the check fails later. "Hand
+distance" then shows a 🔒 with the reason, and the **Not working** card says
+what to do:
+
+| Check | Usual cause when it fails |
+|---|---|
+| The palm (wrist to finger bases) measures 6.5 to 12 cm | `camera.baseline_cm` is wrong; the message suggests a value |
+| It measures the same near and far, within 20 % | Different camera models, or a bad calibration; Cammy redoes it up to twice by itself |
+| The distance jumps by less than 3 cm from picture to picture | Dim light, hand too far away, cameras too close together |
+
+The check cannot see a `baseline_cm` that is off by less than hands differ
+from each other, about a quarter. Such an error only makes push and pull
+need a little more or less movement.
+
 ## Running commands with gestures
 
 A command is one of three things:
@@ -172,11 +206,11 @@ once, as far as they are untouched: a command you changed, created or mapped
 to a gesture yourself stays, and so do the mappings to it.
 
 Cammy recognises seven hand shapes (fist, open palm, thumbs up, thumbs down,
-peace, pointing and pinch), five [motion gestures](#motion-gestures) and six
-[body poses](#body-poses). The
+peace, pointing and pinch), five [motion gestures](#motion-gestures), [push and
+pull](#push-and-pull) with a second camera, and six [body poses](#body-poses). The
 pointer uses five of the shapes, and those are marked "in use" in the mappings
 list. **With the default settings 👍 thumbs up, 👎 thumbs down, the motion
-gestures and the body poses are free for commands.** To free more:
+gestures, push, pull and the body poses are free for commands.** To free more:
 
 | To free | Change |
 |---|---|
@@ -259,6 +293,7 @@ lines are in the backend log at start-up. The usual causes:
 | "Hand detection is off: the 'mediapipe' package is not installed." | Backend installed without the `hand` extra | `task install-backend` |
 | "Body pose detection is off: the model file … is missing." | The pose model was not downloaded | `task download-models` |
 | "The pointer moves but cannot click or scroll." | `ydotoold` is not running | Start `ydotoold` |
+| "Depth gestures are locked: …" | The two cameras measure your hand implausibly | See [When depth is locked](#when-depth-is-locked) |
 | "Key presses cannot be sent" | Neither `ydotoold` nor pyautogui | Start `ydotoold` |
 | A gesture does nothing | It is "in use" by the pointer, or actions are disabled | See [Running commands](#running-commands-with-gestures); `cammy-ctl status` |
 | Pointer is jittery or lags | Tracker constants do not fit your camera | Record a run and tune it, see below |

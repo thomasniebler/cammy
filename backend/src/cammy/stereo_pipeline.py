@@ -3,7 +3,8 @@
 The first camera's hands come from the hand pipeline. This module looks at the
 second camera, finds the same hand there, lets the two cameras calibrate
 themselves on it (common/stereo.py) and then gives each hand its position in
-centimetres.
+centimetres. Before anything may act on a position, the measured hand has to be
+of plausible size (common/depth_trust.py); then push and pull are detected.
 
 Layout:
 - StereoPipeline: second-camera detection, pairing, calibration, position
@@ -21,6 +22,8 @@ from typing import Any, Deque, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from .common.depth_motion import DepthMotionDetector
+from .common.depth_trust import DepthTrust
 from .common.logging import setup_logger
 from .common.stereo import StereoCalibration, StereoCalibrator
 from .common.types import DetectedHand, HandType
@@ -34,6 +37,9 @@ MAX_CALIBRATION_GAP_S = 0.05  # ... and only this much when the pair is used to 
 MAX_CALIBRATION_SPEED = 0.25  # picture widths per second: a faster hand is blurred in time
 MAX_PAIR_ERROR_PX = 15.0  # a pair further than this from the calibration is not one hand
 PAIR_ERROR_FACTOR = 5.0  # ... or this many times the calibration's own error
+# The measured hand size depending on the distance for this long = a wrong calibration
+REDO_AFTER_S = 10.0
+MAX_REDOS = 2  # ... which is redone this often before it is left to the user
 PALM = (0, 5, 9, 13, 17)  # wrist and the base of each finger
 
 
@@ -55,6 +61,8 @@ class StereoPipeline:
         baseline_cm: float = 20.0,
         fov_degrees: float = 65.0,
         calibration_file: Optional[Path] = DEFAULT_CALIBRATION_FILE,
+        depth_gestures: bool = True,
+        push_min_distance_cm: float = 10.0,
     ):
         """
         Args:
@@ -63,6 +71,8 @@ class StereoPipeline:
             baseline_cm: Distance between the two cameras
             fov_degrees: Horizontal field of view to start the calibration from
             calibration_file: Where the calibration is kept between runs (None = nowhere)
+            depth_gestures: Detect push and pull (common/depth_motion.py)
+            push_min_distance_cm: How far a push or pull has to travel
         """
         self._detector = detector
         self._calibrator = StereoCalibrator(baseline_cm=baseline_cm, fov_guess=fov_degrees)
@@ -72,6 +82,11 @@ class StereoPipeline:
         self._lock = threading.Lock()
         self._saved: Optional[StereoCalibration] = None
         self._last_palms: Dict[str, Tuple[float, np.ndarray]] = {}
+        self._trust = DepthTrust(baseline_cm)
+        self._redos = 0
+        self._depth_motion: Optional[DepthMotionDetector] = (
+            DepthMotionDetector(push_min_distance_cm) if depth_gestures else None
+        )
         self._load()
 
     # ── calibration file ────────────────────────────────────────────────────
@@ -96,6 +111,10 @@ class StereoPipeline:
         if calibration is self._saved:
             return
         self._saved = calibration
+        # Other centimetres than before: the new ones have to earn their trust
+        self._trust.reset()
+        if self._depth_motion is not None:
+            self._depth_motion.reset()
         if calibration is None:
             logger.info("The cameras no longer match their calibration: calibrating again")
             # Not to be used at the next start either
@@ -209,7 +228,10 @@ class StereoPipeline:
         return min(options, key=cost), False
 
     def locate(self, hands: List[DetectedHand], timestamp: float, aspect: float) -> None:
-        """Set ``position_cm`` on the hands the second camera sees too.
+        """Set ``position_cm`` on the hands the second camera sees too, and push / pull.
+
+        ``motion`` becomes PUSH or PULL when a hand completed one, but only while
+        the positions are trusted (``depth_problem`` says why they are not).
 
         Args:
             hands: The first camera's hands, changed in place
@@ -251,10 +273,46 @@ class StereoPipeline:
         for i, j in pairs:
             if float(np.median(calibration.error_of(first[i], second[j]))) > limit:
                 continue  # not the same hand, or one camera sees it badly
-            points = calibration.triangulate(first[i][list(PALM)], second[j][list(PALM)])
-            position = points.mean(axis=0)
-            if np.all(np.isfinite(position)) and position[2] > 0:
-                located[i].position_cm = [round(float(v), 1) for v in position]
+            points = calibration.triangulate(first[i], second[j])
+            position = points[list(PALM)].mean(axis=0)
+            if not np.all(np.isfinite(position)) or position[2] <= 0:
+                continue
+            hand = located[i]
+            hand.position_cm = [round(float(v), 1) for v in position]
+            if speeds[i] <= MAX_CALIBRATION_SPEED:
+                self._trust.add(hand.id, points, timestamp)
+            self._detect_motion(hand, position, timestamp)
+        if self._depth_motion is not None:
+            self._depth_motion.forget(timestamp)
+        self._redo_if_inconsistent(timestamp)
+
+    def _detect_motion(self, hand: DetectedHand, position: np.ndarray, timestamp: float) -> None:
+        if self._depth_motion is None:
+            return
+        if not self._trust.trusted:
+            self._depth_motion.reset()  # nothing measured before counts later
+            return
+        hand.motion = self._depth_motion.update(
+            hand.id, position, hand.gesture, timestamp, hand.motion, self._trust.noise_cm
+        )
+
+    def _redo_if_inconsistent(self, timestamp: float) -> None:
+        """A hand that changes its size with the distance: throw the calibration away."""
+        if self._trust.trusted:
+            self._redos = 0
+        elif self._trust.inconsistent_for(timestamp) > REDO_AFTER_S and self._redos < MAX_REDOS:
+            self._redos += 1
+            logger.warning("The hand measures differently near and far: calibrating again")
+            self._calibrator.reset()
+            self._save_if_new()
+
+    @property
+    def depth_problem(self) -> Optional[Tuple[str, str]]:
+        """Why nothing may act on the positions, as (what is wrong, how to fix it).
+
+        None when they are fine and while there is nothing to judge yet.
+        """
+        return self._trust.problem
 
     def status(self) -> Dict[str, Any]:
         """State of the calibration, for the UI."""
@@ -266,6 +324,9 @@ class StereoPipeline:
         if calibration is not None:
             status["fov_degrees"] = round(calibration.fov_degrees, 1)
             status["error_px"] = round(calibration.error_px, 1)
+            status["trusted"] = self._trust.trusted
+            if self._trust.problem is not None:
+                status["locked"] = self._trust.problem[0]
         return status
 
     def close(self) -> None:
@@ -279,6 +340,8 @@ def create_stereo_pipeline(
     baseline_cm: float = 20.0,
     fov_degrees: float = 65.0,
     calibration_file: Optional[Path] = DEFAULT_CALIBRATION_FILE,
+    depth_gestures: bool = True,
+    push_min_distance_cm: float = 10.0,
 ) -> StereoPipeline:
     """Factory function to create a stereo pipeline.
 
@@ -287,8 +350,12 @@ def create_stereo_pipeline(
         baseline_cm: Distance between the two cameras
         fov_degrees: Horizontal field of view to start the calibration from
         calibration_file: Where the calibration is kept between runs
+        depth_gestures: Detect push and pull
+        push_min_distance_cm: How far a push or pull has to travel
 
     Returns:
         Configured StereoPipeline
     """
-    return StereoPipeline(detector, baseline_cm, fov_degrees, calibration_file)
+    return StereoPipeline(
+        detector, baseline_cm, fov_degrees, calibration_file, depth_gestures, push_min_distance_cm
+    )

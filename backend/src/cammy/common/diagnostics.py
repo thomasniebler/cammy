@@ -38,6 +38,7 @@ def find_problems(
     websocket_available: bool,
     pose_problem: Optional[Tuple[str, str]] = None,
     depth_problem: Optional[Tuple[str, str]] = None,
+    depth_lock: Optional[Tuple[str, str]] = None,
 ) -> List[Problem]:
     """Problems for the given state, most important first.
 
@@ -53,6 +54,8 @@ def find_problems(
             switched on but off
         depth_problem: (what is wrong, how to fix it) when a second camera is
             configured but gives no hand positions
+        depth_lock: (what is wrong, how to fix it) when the hand positions are
+            measured but implausible, so nothing acts on them
     """
     problems: List[Problem] = []
 
@@ -86,6 +89,11 @@ def find_problems(
     if depth_problem:
         problems.append(
             Problem("depth", f"Hand positions in space are off: {depth_problem[0]}", depth_problem[1])
+        )
+
+    if depth_lock and not depth_problem:
+        problems.append(
+            Problem("depth_lock", f"Depth gestures are locked: {depth_lock[0]}", depth_lock[1])
         )
 
     if not websocket_available:

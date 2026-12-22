@@ -390,12 +390,14 @@ describe('gesture kinds in the mapping list', () => {
           { name: 'thumbs_up', reserved: null },
           { name: 'swipe_left', reserved: null },
           { name: 'arms_up', reserved: null },
+          { name: 'push', reserved: null, needs: 'a second camera' },
         ],
         key_backend: 'ydotool',
       },
     })
     render(<App />)
     expect(await screen.findByLabelText('Command for swipe_left')).toBeTruthy()
+    expect(screen.getByText('needs a second camera')).toBeTruthy()
     expect(screen.getByLabelText('Command for arms_up')).toBeTruthy()
   })
 })
