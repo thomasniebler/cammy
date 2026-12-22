@@ -278,6 +278,7 @@ class StereoPipeline:
             if not np.all(np.isfinite(position)) or position[2] <= 0:
                 continue
             hand = located[i]
+            hand.points_cm = points
             hand.position_cm = [round(float(v), 1) for v in position]
             if speeds[i] <= MAX_CALIBRATION_SPEED:
                 self._trust.add(hand.id, points, timestamp)
@@ -305,6 +306,28 @@ class StereoPipeline:
             logger.warning("The hand measures differently near and far: calibrating again")
             self._calibrator.reset()
             self._save_if_new()
+
+    @property
+    def calibration(self) -> Optional[StereoCalibration]:
+        return self._calibrator.calibration
+
+    @property
+    def lock_reason(self) -> Optional[str]:
+        """Why nothing may act on the positions right now, None = it may."""
+        if self._calibrator.calibration is None:
+            return (
+                "The cameras are not calibrated yet: move one hand slowly around the picture, "
+                "near and far."
+            )
+        if self._trust.problem is not None:
+            return f"Locked: {self._trust.problem[0]}"
+        if not self._trust.trusted:
+            return "Checking the measurement: hold one hand still in both pictures."
+        return None
+
+    def hold_calibration(self, hold: bool) -> None:
+        """Keep the calibration as it is (a moved camera still ends it) while something rests on it."""
+        self._calibrator.hold = hold
 
     @property
     def depth_problem(self) -> Optional[Tuple[str, str]]:

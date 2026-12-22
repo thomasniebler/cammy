@@ -111,6 +111,9 @@ class ActionConfig:
     # Keyboard layout for key presses through ydotool: "auto" (the layout in use:
     # Hyprland, $XKB_DEFAULT_LAYOUT, localectl, then the locale) or e.g. "de", "de:nodeadkeys"
     keyboard_layout: str = "auto"
+    # Virtual keyboard on the table (two cameras): wanted size of a key. Keys get
+    # smaller (down to 2.2 cm) when the keyboard does not fit into both pictures.
+    keyboard_key_cm: float = 3.0
     scroll_gesture: str = "peace"
     scroll_gain: float = 30.0
     # Overrides for the fingertip tracker (see FingerTracker; written by

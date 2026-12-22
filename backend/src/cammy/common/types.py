@@ -117,6 +117,8 @@ class DetectedHand:
     # Where the palm is in space, in cm, seen from the first camera (x right,
     # y down, z away from it); only with a second camera (stereo_pipeline)
     position_cm: Optional[List[float]] = None
+    # All 21 landmarks in space (21 x 3 array, cm), same frame; not sent anywhere
+    points_cm: Optional[Any] = None
 
     def to_dict(self) -> Dict[str, Any]:
         result: Dict[str, Any] = {

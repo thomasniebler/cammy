@@ -26,6 +26,7 @@ from .common.logging import setup_logger
 from .common.types import is_valid_identity_name, PipelineResult, DetectedFace, DetectedHand, Action
 from .common.types import DEPTH_GESTURES, MAPPABLE_GESTURES, DetectedPose
 from .common.commands import CommandDef, CommandsManager
+from .common.keyboard_layout import detect_layout
 from .common.diagnostics import STALE_FRAME_S, Problem, find_problems, problems_to_dict
 
 
@@ -331,6 +332,7 @@ class RestAPI:
         self._pose_pipeline = None
         self._stereo_pipeline = None
         self._second_camera = None
+        self._keyboard = None
 
     def set_dependencies(
         self,
@@ -345,8 +347,10 @@ class RestAPI:
         pose_pipeline=None,
         stereo_pipeline=None,
         second_camera=None,
+        keyboard=None,
     ) -> None:
         """Set dependencies for API endpoints."""
+        self._keyboard = keyboard
         self._metrics = metrics
         self._hand_pipeline = hand_pipeline
         self._pose_pipeline = pose_pipeline
@@ -394,6 +398,22 @@ class RestAPI:
                 "Check camera.second_device_index and that no other program is using that camera.",
             )
         return getattr(self._stereo_pipeline, "problem", None)
+
+    def _keyboard_unavailable(self) -> Optional[str]:
+        """Why the virtual keyboard cannot be opened, None when it can."""
+        if self._keyboard is None:
+            return "The virtual keyboard needs a second camera (camera.second_device_index)."
+        problem = self._depth_problem()
+        if problem is not None:
+            return f"Hand positions in space are off: {problem[0]}"
+        executor = self._action_executor
+        if executor is None or not executor.is_enabled or (
+            self._config_manager and not self._config_manager.get().action.enabled
+        ):
+            return "Actions are disabled."
+        if executor.key_backend is None:
+            return "Key presses cannot be sent: start ydotoold."
+        return None
 
     def create_app(self):
         """Create and configure FastAPI app."""
@@ -725,6 +745,34 @@ class RestAPI:
                 self._config_manager.update({"action": {"pointer_monitor": sel.target}})
             return {"status": "ok", "target": sel.target}
 
+        # ── Virtual keyboard ─────────────────────────────────────────────────
+
+        @app.get("/api/keyboard")
+        async def keyboard_status():
+            """State, and the keys as polygons in the camera picture."""
+            status = {"state": "off", "hint": "", "keys": [], "version": 0}
+            if self._keyboard is not None:
+                status = {**self._keyboard.status(), **self._keyboard.layout()}
+            status["unavailable"] = self._keyboard_unavailable()
+            return status
+
+        @app.post("/api/keyboard/start")
+        async def keyboard_start():
+            why_not = self._keyboard_unavailable()
+            if why_not is not None:
+                raise HTTPException(status_code=409, detail=why_not)
+            configured = self._config_manager.get().action.keyboard_layout if self._config_manager else "auto"
+            loop = asyncio.get_event_loop()
+            layout, _, _ = await loop.run_in_executor(None, detect_layout, configured)
+            self._keyboard.start(layout)
+            return {"status": "ok"}
+
+        @app.post("/api/keyboard/stop")
+        async def keyboard_stop():
+            if self._keyboard is not None:
+                self._keyboard.stop()
+            return {"status": "ok"}
+
         @app.get("/api/action/status")
         async def action_status():
             if self._action_executor:
@@ -843,6 +891,7 @@ class CammyServer:
         pose_pipeline=None,
         stereo_pipeline=None,
         second_camera=None,
+        keyboard=None,
     ) -> None:
         """Set dependencies for servers."""
         self._rest_api.set_dependencies(
@@ -857,6 +906,7 @@ class CammyServer:
             pose_pipeline=pose_pipeline,
             stereo_pipeline=stereo_pipeline,
             second_camera=second_camera,
+            keyboard=keyboard,
         )
         # Wire action_executed callback so the executor broadcasts over WS
         if action_executor is not None:

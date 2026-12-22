@@ -35,10 +35,11 @@ from .common.logging import setup_logger
 from .common.config import CammyConfig, ConfigManager, get_config_manager
 from .common.queue import ThreadSafeQueue, PipelineQueue
 from .common.metrics import SystemMetrics
-from .common.types import GestureType, PipelineResult
+from .common.types import DetectedHand, GestureType, PipelineResult
 from .common.commands import CommandsManager
 from .common.recorder import SessionRecorder
 from .common.engage import EngageGate
+from .common.virtual_keyboard import VirtualKeyboard
 from .common.lowlight import LowLightEnhancer
 
 
@@ -64,6 +65,8 @@ class CammyApp:
         self._pose_pipeline: Optional[PosePipeline] = None
         self._stereo_pipeline: Optional[StereoPipeline] = None
         self._second_camera: Optional[CameraCapture] = None
+        self._keyboard: Optional[VirtualKeyboard] = None
+        self._keyboard_was_active = False
         self._action_executor: Optional[ActionExecutor] = None
         self._server: Optional[CammyServer] = None
         self._commands_manager: Optional[CommandsManager] = None
@@ -178,6 +181,9 @@ class CammyApp:
                 push_min_distance_cm=self._config.detection.push_min_distance_cm,
             )
 
+        if self._stereo_pipeline is not None:
+            self._keyboard = VirtualKeyboard(key_cm=self._config.action.keyboard_key_cm)
+
         self._action_executor = create_action_executor(
             cooldown_ms=self._config.action.cooldown_ms,
             pointer_margin=self._config.action.pointer_margin,
@@ -214,6 +220,7 @@ class CammyApp:
             pose_pipeline=self._pose_pipeline,
             stereo_pipeline=self._stereo_pipeline,
             second_camera=self._second_camera,
+            keyboard=self._keyboard,
         )
 
         # On-screen feedback (HUD); off without Wayland/GTK, or when configured off
@@ -308,9 +315,38 @@ class CammyApp:
                 continue
             self._metrics.record_rate("depth")
 
+            # Tapping is over in a few pictures: the keyboard needs all of them
+            if self._keyboard is not None and self._keyboard.active:
+                continue
             spare = min_interval - (time.perf_counter() - started)
             if spare > 0:
                 time.sleep(spare)
+
+    def _run_keyboard(self, hands: List[DetectedHand], timestamp: float) -> bool:
+        """Feed the virtual keyboard and press what was tapped.
+
+        Returns:
+            Whether the keyboard has the hands: they then control nothing else.
+        """
+        keyboard, stereo = self._keyboard, self._stereo_pipeline
+        if keyboard is None:
+            return False
+        if keyboard.active:
+            executor = self._action_executor
+            if not self._config.action.enabled or not executor.is_enabled:
+                keyboard.stop()  # the kill switch ends typing as well
+            else:
+                for combo in keyboard.update(hands, stereo.calibration, stereo.lock_reason, timestamp):
+                    if not executor.type_key(combo):
+                        logger.warning(f"Virtual keyboard: {combo!r} could not be sent")
+                        keyboard.not_sent(combo)
+        active = keyboard.active
+        stereo.hold_calibration(active and keyboard.plane is not None)
+        self._hand_pipeline.report_all = active
+        if self._server and self._server.is_running and (active or self._keyboard_was_active):
+            self._server.broadcast({"type": "keyboard", **keyboard.status()})
+        self._keyboard_was_active = active
+        return active
 
     def _pose_processing_loop(self) -> None:
         """Process frames for body pose detection, at its own capped rate."""
@@ -438,9 +474,17 @@ class CammyApp:
                     frame.frame, frame_clock, first.gesture.value if first else "", tip
                 )
 
+            # While the virtual keyboard is open, the hands type and do nothing else
+            typing = False
+            try:
+                typing = self._run_keyboard(hands, frame.timestamp)
+            except Exception as e:
+                logger.warning(f"Virtual keyboard failed, closing it: {e}")
+                self._keyboard.stop()
+
             # Execute actions
             if self._action_executor and self._config.action.enabled:
-                actions = self._action_executor.execute(hands)
+                actions = self._action_executor.execute([] if typing else hands)
                 if actions:
                     logger.debug(f"Executed {len(actions)} actions")
 

@@ -10,6 +10,7 @@ Gestures trigger fully customisable commands — keypress, shell scripts, or web
 - **Mouse pointer by hand**: the index finger moves the pointer, a pinch clicks and drags, the peace gesture scrolls
 - **Motion gestures and body poses**: swipes, grab, arms up, T-pose, leaning, each mappable to a command
 - **Push and pull** (with a second camera): the cameras calibrate themselves on your hand and check that it measures like one
+- **Virtual keyboard** (with a second camera): drawn on your table in the camera picture, typed on with the index fingers
 - **Commands on gestures**: key presses, shell commands or web requests, assigned per gesture in the web UI
 - **Teachable gestures**: record your own examples when a gesture is recognised badly
 - **Face labels** (optional): enrolled faces are named in the camera picture

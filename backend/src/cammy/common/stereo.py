@@ -317,6 +317,7 @@ class StereoCalibrator:
         self._frames_at_calibration = 0
         self._recent_errors: Deque[float] = deque(maxlen=DRIFT_WINDOW)
         self.calibration: Optional[StereoCalibration] = None
+        self.hold = False  # keep a calibration instead of improving it with more data
         self.recalibrations = 0  # how often a calibration was thrown away
 
     @property
@@ -385,6 +386,8 @@ class StereoCalibrator:
         cell.append((a, b))
         self._new_frames += 1
         if self._new_frames < RETRY_AFTER_FRAMES or self.progress < 1.0:
+            return
+        if self.hold and self.calibration is not None:
             return
         self._new_frames = 0
         # More data makes a better calibration, up to the point where every

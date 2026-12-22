@@ -428,6 +428,8 @@ class HandPipeline:
         self._motion: Optional[MotionDetector] = (
             MotionDetector(min_distance=swipe_min_distance) if motion_gestures else None
         )
+        # Also report hands whose gesture is unclear (the virtual keyboard needs every hand)
+        self.report_all = False
         self._held_conf: Dict[str, float] = {}  # last score of each hand's stable gesture
 
         self._pinch = PinchTracker()
@@ -543,7 +545,7 @@ class HandPipeline:
                     key, palm_center(landmarks), gesture if known else GestureType.UNKNOWN, now
                 )
 
-            if known or motion is not None:
+            if known or motion is not None or getattr(self, "report_all", False):
                 # A hand that completed a motion is reported even when its shape is unclear
                 # in this very frame (a fast hand blurs)
                 hands.append(

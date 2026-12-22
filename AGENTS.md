@@ -55,6 +55,7 @@ Cammy is a real-time face detection/recognition and hand gesture recognition sys
 | `stereo.py` | Two cameras: self-calibration on hand landmarks, triangulation |
 | `depth_trust.py` | Is the measured hand plausible? Locks everything that acts on depth while it is not |
 | `depth_motion.py` | Depth gestures per hand: push and pull |
+| `virtual_keyboard.py` | Keyboard on the table: placing, checking, taps (has its own CODEMAP in `common/`) |
 | `keyboard_layout.py` | Which key types which character on the layout in use (for ydotool) |
 | `diagnostics.py` | What is not working and how to fix it (`GET /api/status`, start-up log) |
 
@@ -80,6 +81,7 @@ Tests are in `backend/tests/`:
 - `test_hand_pipeline.py` - Hand pipeline tests
 - `test_action_executor.py` - Action executor tests
 - `test_stereo.py`, `test_depth_gestures.py` - Two cameras, push / pull and their lock
+- `test_virtual_keyboard.py` - Virtual keyboard, with a simulated typist (`sim_typing.py`)
 - `sim_hands.py` - A simulated hand in front of two simulated cameras
 - `common.py` - Test utilities
 

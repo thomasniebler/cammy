@@ -3,6 +3,8 @@ import { useWebSocket } from './hooks/useWebSocket'
 import Help from './Help'
 import { BodyPose, POSE_LABELS, drawSkeleton } from './bodyPose'
 import { DepthStatus, describeDepth } from './depth'
+import { KeyboardStatus, drawKeyboard } from './keyboard'
+import { KeyboardCard, useKeyboard } from './KeyboardCard'
 import { StatusCard, noPicture, useBackendStatus } from './Status'
 import TeachGestures from './TeachGestures'
 import {
@@ -320,6 +322,8 @@ function App() {
   const [faces, setFaces] = useState<DetectedFace[]>([])
   const [hands, setHands] = useState<DetectedHand[]>([])
   const [body, setBody] = useState<BodyPose | null>(null)
+  const [keyboardMessage, setKeyboardMessage] = useState<KeyboardStatus | null>(null)
+  const keyboard = useKeyboard(keyboardMessage)
   const [depth, setDepth] = useState<DepthStatus | null>(null)
   const [identities, setIdentities] = useState<Identity[]>([])
   const [commands, setCommands] = useState<Command[]>([])
@@ -379,6 +383,7 @@ function App() {
         setHands(data.gestures || [])
         if (data.type === 'gestures') setDepth(data.depth ?? null)
       }
+      if (data.type === 'keyboard') setKeyboardMessage(data as KeyboardStatus)
       if (data.type === 'pose') {
         setBody(data.landmarks ? { pose: data.pose ?? null, landmarks: data.landmarks } : null)
       }
@@ -669,6 +674,7 @@ function App() {
     })
 
     drawSkeleton(ctx, body, canvas.width, canvas.height)
+    drawKeyboard(ctx, keyboard.keys, keyboard.status, canvas.width, canvas.height)
 
     // Square/box around each detected hand (bbox is normalised)
     hands.forEach(hand => {
@@ -784,7 +790,7 @@ function App() {
         }
       }
     }
-  }, [faces, hands, body, frameSize, pointerDebug, showPointerDebug])
+  }, [faces, hands, body, frameSize, pointerDebug, showPointerDebug, keyboard.keys, keyboard.status])
 
   useEffect(() => { drawDetections() }, [drawDetections])
 
@@ -886,6 +892,9 @@ function App() {
               <h2>Last Action</h2>
               <CooldownBar lastAction={lastAction} />
             </div>
+
+            {/* Virtual keyboard */}
+            <KeyboardCard {...keyboard} />
 
             {/* Commands */}
             <div className="card">
