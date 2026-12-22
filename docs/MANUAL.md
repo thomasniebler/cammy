@@ -153,9 +153,9 @@ All poses: [Body poses](GUIDE.md#body-poses).
 
    `device_index` is the camera whose picture you see, `second_device_index` the
    other one, and `baseline_cm` the distance you measured.
-6. **Check the file:** `python3 -m json.tool ~/.config/cammy/config.json`. With a
-   typing mistake in it, Cammy starts with default settings and does not say so.
-7. **Start the backend** again: `task dev-backend`
+6. **Start the backend** again: `task dev-backend`
+7. **Look at the web page.** If you made a typing mistake in the file, the
+   **Not working** card says "Problem in config.json" and where it is.
 8. **Calibrate.** Show one hand to both cameras and move it slowly around the
    picture: left, right, up, down, nearer and further away. "Hand distance" in
    the **Metrics** card counts up while you do.

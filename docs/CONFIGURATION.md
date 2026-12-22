@@ -49,7 +49,20 @@ Configuration is stored at: `~/.config/cammy/config.json`
 }
 ```
 
-Speed-related settings:
+### When the file has a mistake
+
+Cammy starts anyway and says what is wrong in the **Not working** card and in
+the backend log:
+
+- **Not valid JSON** (a missing quote, a comma too many): all settings are at
+  their defaults. The message names the line.
+- **A setting that does not exist, or a value of the wrong type:** only that one
+  is ignored, the others are used.
+
+Saving a setting on the web page writes the file again. If it had a mistake,
+your version is kept beside it as `config.json.broken`.
+
+### Speed-related settings
 
 - `camera.fps`, `camera.width`, `camera.height` set the capture mode. Hand tracking
   runs on every captured frame, so `camera.fps` is the tracking rate.
