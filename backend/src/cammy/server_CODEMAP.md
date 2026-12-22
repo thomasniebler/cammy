@@ -177,3 +177,12 @@ passes it to `common/diagnostics.py` (`find_problems`, pure). The answer is
 `{"ok": bool, "problems": [{id, message, fix, severity}]}`; the web UI shows it as the
 "Not working" card and `CammyApp.start()` logs the same lines. Without fastapi/uvicorn the
 server logs that the web UI will stay empty.
+
+## Virtual keyboard (`/api/keyboard`)
+
+`set_dependencies(keyboard=...)` takes the `VirtualKeyboard` (`common/virtual_keyboard.py`; `None`
+without a second camera). `GET /api/keyboard` answers its state, the keys as polygons in the camera
+picture and `unavailable` (why it cannot be opened, else `null`). `POST /api/keyboard/start` finds
+the keyboard layout and begins with placing, or answers 409 with the reason;
+`POST /api/keyboard/stop` closes it. While it is open `CammyApp` broadcasts its state with every
+picture as the WebSocket message `keyboard`, and once more when it closes.

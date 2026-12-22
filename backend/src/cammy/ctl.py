@@ -4,6 +4,7 @@
     cammy-ctl enable|disable  turn gesture/pointer control on or off (disable also releases
                               a held button and the engaged pointer: the kill switch)
     cammy-ctl toggle          flip it
+    cammy-ctl keyboard        open the virtual keyboard, or close it when it is open
     cammy-ctl stop            panic: disable, then stop the whole backend (systemd unit,
                               or the process if it was started by hand)
     cammy-ctl waybar          one JSON line for a waybar custom module
@@ -101,7 +102,7 @@ def stop_backend() -> str:
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="cammy-ctl", description=__doc__.split("\n\n")[0])
-    parser.add_argument("command", choices=["status", "enable", "disable", "toggle", "stop", "waybar"])
+    parser.add_argument("command", choices=["status", "enable", "disable", "toggle", "keyboard", "stop", "waybar"])
     parser.add_argument("--port", type=int, default=int(os.environ.get("CAMMY_API_PORT", DEFAULT_PORT)))
     args = parser.parse_args(argv)
     port = args.port
@@ -112,6 +113,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.command == "stop":
         request(port, "/api/action/disable", "POST")  # let go of the pointer first, if we can
         print(stop_backend())
+        return 0
+    if args.command == "keyboard":
+        keyboard = request(port, "/api/keyboard")
+        if keyboard is None:
+            print("offline", file=sys.stderr)
+            return 2
+        action = "start" if keyboard.get("state") == "off" else "stop"
+        if action == "start" and keyboard.get("unavailable"):
+            print(keyboard["unavailable"], file=sys.stderr)
+            return 3
+        if request(port, f"/api/keyboard/{action}", "POST") is None:
+            print(f"keyboard {action} failed", file=sys.stderr)
+            return 3
+        print("keyboard opened: lay one hand flat on the table" if action == "start" else "keyboard closed")
         return 0
     if args.command == "status":
         st = state(port)

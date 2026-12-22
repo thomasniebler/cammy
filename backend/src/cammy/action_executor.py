@@ -1544,6 +1544,12 @@ class ActionExecutor:
             # Default: keypress
             return self._key_press.execute(config.payload)
 
+    def type_key(self, combo: str) -> bool:
+        """Press a key of the virtual keyboard; False when it could not be sent."""
+        if not self._enabled:
+            return False
+        return self._key_press.execute({"key": combo}) == ActionResult.SUCCESS
+
     def reserved_gestures(self) -> Dict[str, str]:
         """Gestures a mapped command can never fire for right now, with the reason.
 

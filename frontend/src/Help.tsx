@@ -102,6 +102,16 @@ export default function Help() {
         working" card then say why, for example a wrong <code>camera.baseline_cm</code>.
       </p>
 
+      <h2>Virtual keyboard</h2>
+      <p>
+        With two cameras looking down on a table, Cammy draws a keyboard onto the table in the
+        camera picture. Open it in the Virtual Keyboard card, lay one hand flat on the table until
+        the keys appear, tap the five highlighted keys, then type with your index fingers. Lift the
+        finger about 3 cm between taps. While it is open your hands do nothing else. It pauses or
+        closes by itself when the measurement is not reliable, and{' '}
+        <code>cammy-ctl disable</code> closes it at once.
+      </p>
+
       <h2>Commands</h2>
       <p>
         A command is a key press (for example <code>volumeup</code> or <code>ctrl+shift+t</code>),

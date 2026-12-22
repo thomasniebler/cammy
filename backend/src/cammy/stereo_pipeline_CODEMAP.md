@@ -31,6 +31,8 @@ src/cammy/common/depth_motion.py  push and pull from positions in cm
 | `StereoPipeline.locate(hands, timestamp, aspect)` | Set `DetectedHand.position_cm`, and `motion` for push / pull, in place (hand thread) |
 | `StereoPipeline.status()` | `{calibrated, progress, fov_degrees?, error_px?, trusted?, locked?}` for the UI |
 | `StereoPipeline.depth_problem` | Why nothing may act on the positions `(what, fix)`; `None` = fine or not judged yet |
+| `StereoPipeline.lock_reason` | Why nothing may act on depth right now, `None` = it may (virtual keyboard) |
+| `StereoPipeline.hold_calibration(hold)` | Keep the calibration while something rests on it |
 | `StereoPipeline.problem` | The detector's `(what is wrong, how to fix it)`, else `None` |
 | `estimate_calibration(a, b, baseline_cm, aspect, fov_guess)` (`common/stereo.py`) | `StereoCalibration` from landmark pairs, or `None` |
 | `StereoCalibration.triangulate(a, b)` / `.error_of(a, b)` | Points in cm / distance from the calibration in pixels |

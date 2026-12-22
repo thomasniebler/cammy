@@ -25,7 +25,7 @@ the [quickstart](QUICKSTART.md); every setting is listed in the
 | Body movements (as opposed to held poses) | Not built yet |
 | Two cameras: where a hand is in space, in cm | Built; checked on simulated cameras only, never on real ones |
 | Depth gestures: push, pull (two cameras) | Built; checked on simulated cameras and hands only |
-| Virtual keyboard | Not built yet |
+| Virtual keyboard on the table (two cameras) | Built; checked on simulated cameras and hands only |
 
 ## Using the pointer
 
@@ -186,6 +186,44 @@ The check cannot see a `baseline_cm` that is off by less than hands differ
 from each other, about a quarter. Such an error only makes push and pull
 need a little more or less movement.
 
+## Virtual keyboard
+
+With two cameras that look down on a table, Cammy draws a keyboard onto the
+table in the camera picture, and a tap of an index finger types into whatever
+window has the focus. Keep the web page in view: the keyboard is only visible
+there.
+
+Open it with **Open** in the **Virtual Keyboard** card, or with
+`cammy-ctl keyboard` (which a hotkey or a gesture's shell command can run).
+
+1. **Place it.** Lay one hand flat on the table, fingers stretched, in the
+   middle of both pictures, and hold it still for 1.5 s. The keyboard appears
+   around it, with "up" where your fingers point.
+2. **Check it.** Tap the five highlighted keys with an index finger. Nothing is
+   typed yet: this shows that Cammy reads your taps correctly and teaches it how
+   high your fingertip is when it touches the table. After more than three
+   wrong keys it starts over.
+3. **Type.** Lift the finger about 3 cm between two taps. ⇧ counts for the next key.
+
+Things to know:
+
+- **Index fingers only**, one or both hands. This is for short texts, not for
+  touch typing.
+- **While it is open, your hands do nothing else**: no pointer, no gestures.
+  Body poses still work.
+- **It stops by itself** when that is safer: it pauses while
+  [depth is locked](#when-depth-is-locked), has to be placed again when a
+  camera was moved, refuses a table where the fingertip height is too noisy
+  (light!), and closes after 60 s without a hand. `cammy-ctl disable` closes it too.
+- **Keys follow your keyboard layout** (QWERTZ, QWERTY or AZERTY). Characters
+  such as `ä` need `xkbcli`, as with [key commands](#running-commands-with-gestures).
+- **Keys are 3 cm wide**, less (down to 2.2 cm) if the keyboard would not fit
+  into both pictures. `action.keyboard_key_cm` changes that.
+- **Not tried on real cameras yet.** With simulated ones (60 cm above the
+  table, 0.7 pixels of noise, 30 frames per second) about 99 of 100 taps gave
+  the right key when the finger lifted 3 cm, and about 90 of 100 when it lifted
+  only 2 cm. Below 20 hand tracking frames per second errors increase.
+
 ## Running commands with gestures
 
 A command is one of three things:
@@ -235,6 +273,7 @@ Open http://localhost:5173 while the backend and the frontend are running.
 | Not working | Appears only when something is missing; says what and how to fix it |
 | Camera / Screen | Which camera to use and which monitor the pointer covers |
 | Teach gestures | Record your own examples when a gesture is recognised badly |
+| Virtual Keyboard | Open and close the [keyboard on the table](#virtual-keyboard); says what to do next |
 | Last Action | The command that ran last and its cooldown |
 | Commands | Create, edit and delete commands |
 | Gesture Mappings | Choose the command for each gesture |
@@ -272,6 +311,7 @@ picture.
 |---|---|
 | `cammy-ctl disable` | Kill switch: releases a held mouse button, drops pointer control, ignores gestures |
 | `cammy-ctl enable` / `toggle` | Turn gesture control back on / flip it |
+| `cammy-ctl keyboard` | Open or close the [virtual keyboard](#virtual-keyboard) |
 | `cammy-ctl status` | Print the state |
 | `cammy-ctl stop` | Disable, then stop the backend |
 | `cammy-ctl waybar` | One JSON line for a waybar module |

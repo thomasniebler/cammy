@@ -118,6 +118,7 @@ swipes (open hand: rest → fast stroke in one direction → rest, user's direct
 picture) and grab (open hand → fist). `HandPipeline.process(frame, now)` feeds it the palm centre
 and the gesture (unknown when below the confidence threshold) and puts a completed motion in
 `DetectedHand.motion`; such a hand is reported even when its shape is unknown in that frame.
+`HandPipeline.report_all` reports every hand of unknown shape (set while the virtual keyboard is open).
 Config: `detection.motion_gestures`, `detection.swipe_min_distance`.
 
 ## Hand identity

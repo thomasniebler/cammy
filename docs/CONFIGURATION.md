@@ -265,6 +265,9 @@ A second camera beside the first gives each hand a position in space; see the
 - `detection.depth_gestures` (default `true`): detect push and pull.
 - `detection.push_min_distance_cm` (default `10`): how far the hand has to travel for one.
 
+- `action.keyboard_key_cm` (default `3.0`): wanted size of a key of the
+  [virtual keyboard](GUIDE.md#virtual-keyboard).
+
 Push and pull are locked while the measured hand is implausible; see the
 [guide](GUIDE.md#when-depth-is-locked).
 
@@ -382,6 +385,7 @@ the system Python in ~100 ms) controls a running backend through the REST API
 | command | what it does |
 |---|---|
 | `status` | prints the state; exit 0 enabled, 1 disabled, 2 offline |
+| `keyboard` | opens the virtual keyboard, or closes it when it is open; exit 3 with the reason if it cannot |
 | `enable` / `disable` / `toggle` | gesture and pointer control on/off. **`disable` is the kill switch**: it releases a held button, drops the engaged pointer and ignores the engage gesture until enabled again |
 | `stop` | panic: disable, then stop the backend (the systemd unit, or SIGTERM for a hand-started one) |
 | `waybar` | one JSON line for a waybar custom module (`engaged` / `enabled` / `disabled` / `offline`) |
