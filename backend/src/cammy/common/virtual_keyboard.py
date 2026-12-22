@@ -560,6 +560,8 @@ class VirtualKeyboard:
             self._last_key = {"id": key.id, "at": now}
             if self.state == "checking":
                 self._check(key, height)
+                if self.plane is None:
+                    return []  # to be placed again: nothing left to compare the other hand with
             else:
                 # The surface follows slowly, e.g. when the fingers are held differently
                 # (but not far, or wrong taps would make more wrong taps count)

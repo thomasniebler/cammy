@@ -283,3 +283,9 @@ without commands and mappings. The ones older versions started with
 (`FORMER_DEFAULT_COMMANDS`, `FORMER_DEFAULT_GESTURE_MAPPINGS`) are removed from an existing
 `commands.json` once, as far as the user did not change or map them; the file then carries
 `"former_defaults_removed": true`.
+
+## Virtual keyboard
+
+`ActionExecutor.type_key(combo)` presses a key of the virtual keyboard through `KeyPressAction`,
+without mapping or cooldown; `False` when actions are disabled or the key could not be sent. While
+the keyboard is open `CammyApp` calls `execute([])`, so the hands neither point nor trigger commands.

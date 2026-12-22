@@ -145,6 +145,19 @@ class TestTyping(unittest.TestCase):
         self.assertEqual(typist.keyboard.state, "placing")
         self.assertEqual(typist.keyboard.layout()["keys"], [])
 
+    def test_starting_over_with_a_second_hand_in_view(self):
+        typist = Typist()
+        typist.lay_down()
+        keyboard = typist.keyboard
+        keyboard._misses = MAX_MISSES
+        spot = keyboard.plane.polygons["n"].mean(axis=0)
+        hands = [
+            DetectedHand(id=i, landmarks=[[*spot, 0.0]] * 21, points_cm=np.zeros((21, 3))) for i in "ab"
+        ]
+        with mock.patch.object(TapDetector, "update", lambda self, height, s, t, place, now: (0.5, place)):
+            self.assertEqual(keyboard.update(hands, typist.pipeline.calibration, None, typist.now), [])
+        self.assertEqual(keyboard.state, "placing")
+
     def test_new_calibration_needs_a_new_placement(self):
         typist = Typist()
         self.assertEqual(typist.pass_check(), "typing")
